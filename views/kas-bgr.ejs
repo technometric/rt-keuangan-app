@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kas Pembangunan BGR</title>
+  <link rel="stylesheet" href="/css/style.css?v=<%= assetVersion %>">
+</head>
+<body class="<%= isAdmin ? '' : 'public-body clean-public' %>">
+  <% if (isAdmin) { %><%- include('partials_nav') %><% } %>
+  <main class="<%= isAdmin ? 'main' : 'public-main' %>">
+    <header class="hero-card">
+      <a href="<%= isAdmin ? '/admin/dashboard' : '/umum/dashboard' %>">← <%= isAdmin ? 'Kembali ke dashboard' : 'Portal warga' %></a>
+      <h1>Kas Pembangunan Bale Gotong Royong</h1>
+      <p class="hero-desc">RT02 RW27<% if (updatedAt) { %> · Diperbarui <%= formatTanggal(updatedAt) %><% } %></p>
+    </header>
+
+    <% if (!isAdmin) { %>
+      <img src="/images/bale-gotong-royong.jpg" alt="Tampak depan Bale Gotong Royong RT 02 RW 27 dengan warga berkumpul" width="1600" height="900" style="display:block;width:100%;height:auto;border-radius:22px">
+    <% } %>
+
+    <% if (isAdmin) { %>
+      <section class="panel" id="form-kas-bgr">
+        <h2><%= editId ? 'Edit Transaksi BGR' : 'Input Transaksi BGR' %></h2>
+        <% if (error) { %><p class="danger-text" role="alert"><%= error %></p><% } %>
+        <form method="post" action="/admin/kas-bgr<%= editId ? '/' + editId + '/edit' : '' %>">
+          <input type="hidden" name="csrfToken" value="<%= csrfToken %>">
+          <label>Nama transaksi
+            <input class="input" name="keterangan" required maxlength="255" value="<%= form?.keterangan %>">
+          </label>
+          <div class="row">
+            <label>Tanggal
+              <input class="input" name="tanggal" type="date" required value="<%= form?.tanggal %>">
+            </label>
+            <label>Jenis transaksi
+              <select class="select" name="tipe" id="bgr-tipe">
+                <option value="debet" <%= form?.tipe === 'debet' ? 'selected' : '' %>>Debet / Dana masuk</option>
+                <option value="kredit" <%= form?.tipe === 'kredit' ? 'selected' : '' %>>Kredit / Biaya</option>
+              </select>
+            </label>
+            <label>Nominal (Rp)
+              <input class="input" type="number" name="nominal" min="1" max="999999999999" step="1" required value="<%= form?.nominal %>">
+            </label>
+          </div>
+          <div class="row">
+            <label id="bgr-status">Status kredit
+              <select class="select" name="status">
+                <option value="belum_lunas" <%= form?.status === 'belum_lunas' ? 'selected' : '' %>>Belum lunas</option>
+                <option value="lunas" <%= form?.status === 'lunas' ? 'selected' : '' %>>Lunas</option>
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button class="btn" type="submit">Simpan transaksi</button>
+            <% if (editId) { %><a class="btn muted" href="/admin/kas-bgr">Batal edit</a><% } %>
+          </div>
+        </form>
+      </section>
+      <% if (!editId) { %>
+        <section class="panel" id="impor-bgr">
+          <h2>Impor Transaksi dari JSON</h2>
+          <% if (importError) { %><p class="danger-text" role="alert"><%= importError %></p><% } %>
+          <% if (importResult) { %>
+            <p class="success-text" role="status"><%= importResult.added %> transaksi ditambahkan. <%= importResult.skipped %> transaksi sudah ada.</p>
+          <% } %>
+          <p><a class="mini-btn" href="/admin/kas-bgr/data-json">Unduh JSON transaksi RT02 · 2 Desember 2026</a></p>
+          <form method="post" action="/admin/kas-bgr/impor-json#impor-bgr" enctype="multipart/form-data">
+            <input type="hidden" name="csrfToken" value="<%= csrfToken %>">
+            <label>File transaksi JSON
+              <input class="input" type="file" name="transaksiJson" accept=".json,application/json" required>
+            </label>
+            <button class="btn" type="submit">Impor transaksi</button>
+          </form>
+        </section>
+      <% } %>
+      <script>
+        const tipe = document.getElementById('bgr-tipe');
+        const statusField = document.getElementById('bgr-status');
+        function syncStatus() {
+          statusField.hidden = tipe.value !== 'kredit';
+          statusField.querySelector('select').disabled = statusField.hidden;
+        }
+        tipe.addEventListener('change', syncStatus);
+        syncStatus();
+      </script>
+    <% } %>
+
+    <section class="public-panel" aria-labelledby="ringkasan-bgr">
+      <h2 id="ringkasan-bgr">Ringkasan kas BGR</h2>
+      <div class="public-grid">
+        <div class="card">
+          <h3>Saldo akhir donasi</h3>
+          <div class="money <%= totals.saldoKas < 0 ? 'danger-text' : '' %>"><%= formatRupiah(totals.saldoKas) %></div>
+        </div>
+        <div class="card">
+          <h3>Biaya belum lunas</h3>
+          <div class="money"><%= formatRupiah(totals.belumLunas) %></div>
+        </div>
+        <div class="card">
+          <h3>Kekurangan biaya BGR</h3>
+          <div class="money <%= totals.kekurangan > 0 ? 'danger-text' : '' %>"><%= formatRupiah(totals.kekurangan) %></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="public-panel" aria-labelledby="transaksi-bgr">
+      <h2 id="transaksi-bgr">Transaksi kas BGR</h2>
+      <% if (rows.length) { %>
+        <p class="sub">Transaksi diurutkan dari tanggal terlama ke terbaru. Saldo berjalan memperhitungkan seluruh biaya, termasuk kredit yang belum lunas.</p>
+        <div class="public-table-scroll" tabindex="0" role="region" aria-labelledby="transaksi-bgr">
+          <table class="public-table">
+            <thead>
+              <tr>
+                <th scope="col">No</th>
+                <th scope="col">Nama</th>
+                <th scope="col">Tanggal</th>
+                <th scope="col">Kredit</th>
+                <th scope="col">Status Kredit</th>
+                <th scope="col">Debet</th>
+                <th scope="col">Saldo</th>
+                <% if (isAdmin) { %><th scope="col">Aksi</th><% } %>
+              </tr>
+            </thead>
+            <tbody>
+              <% rows.forEach((row, index) => { %>
+                <tr>
+                  <td><%= index + 1 %></td>
+                  <td style="white-space:normal;min-width:12rem;overflow-wrap:anywhere"><%= row.keterangan %></td>
+                  <td><%= formatTanggal(row.tanggal) %></td>
+                  <td><%= row.tipe === 'kredit' ? formatRupiah(row.nominal) : '—' %></td>
+                  <td>
+                    <% if (row.tipe === 'kredit') { %>
+                      <span class="badge <%= row.status === 'lunas' ? 'green' : 'orange' %>"><%= row.status === 'lunas' ? 'Lunas' : 'Belum lunas' %></span>
+                    <% } else { %>—<% } %>
+                  </td>
+                  <td><%= row.tipe === 'debet' ? formatRupiah(row.nominal) : '—' %></td>
+                  <td class="<%= row.saldo < 0 ? 'danger-text' : '' %>"><%= formatRupiah(row.saldo) %></td>
+                  <% if (isAdmin) { %>
+                    <td>
+                      <%- include('partials_aksi_bgr', { rowPath: '/admin/kas-bgr/' + row._id, editAnchor: '#form-kas-bgr', rowName: row.keterangan }) %>
+                    </td>
+                  <% } %>
+                </tr>
+              <% }) %>
+            </tbody>
+            <tfoot>
+              <tr>
+                <th colspan="3" scope="row">Total</th>
+                <td><strong><%= formatRupiah(totals.kredit) %></strong></td>
+                <td><strong><%= formatRupiah(totals.lunas) %></strong> lunas</td>
+                <td><strong><%= formatRupiah(totals.debet) %></strong></td>
+                <td><strong><%= formatRupiah(totals.debet - totals.kredit) %></strong></td>
+                <% if (isAdmin) { %><td></td><% } %>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      <% } else { %>
+        <p>Belum ada transaksi BGR.</p>
+      <% } %>
+    </section>
+    <%- include("partials_donatur_bgr") %>
+  </main>
+</body>
+</html>

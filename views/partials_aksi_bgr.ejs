@@ -1,0 +1,7 @@
+<div class="actions">
+  <a class="mini-btn" href="<%= rowPath %>/edit<%= editAnchor %>" aria-label="Edit <%= rowName %>">Edit</a>
+  <form method="post" action="<%= rowPath %>/hapus" onsubmit="return confirm('Hapus data ini?')">
+    <input type="hidden" name="csrfToken" value="<%= csrfToken %>">
+    <button class="mini-btn danger-text" type="submit" aria-label="Hapus <%= rowName %>">Hapus</button>
+  </form>
+</div>

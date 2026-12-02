@@ -1,0 +1,266 @@
+[
+  {
+    "id_impor": "rt02-bgr-20261202-1",
+    "keterangan": "Donasi Gelombang 1",
+    "tanggal": "2026-11-14",
+    "tipe": "debet",
+    "nominal": 10550000,
+    "status": null
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-2",
+    "keterangan": "Donasi Gelombang 2",
+    "tanggal": "2026-12-01",
+    "tipe": "debet",
+    "nominal": 4000000,
+    "status": null
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-3",
+    "keterangan": "Donasi Komitmen",
+    "tanggal": "2026-12-01",
+    "tipe": "debet",
+    "nominal": 750000,
+    "status": null
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-4",
+    "keterangan": "Belanja Semen, split, pasir cor, paku, kawat beton (Lunas)",
+    "tanggal": "2026-11-01",
+    "tipe": "kredit",
+    "nominal": 547500,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-5",
+    "keterangan": "Besi 10mm",
+    "tanggal": "2026-11-01",
+    "tipe": "kredit",
+    "nominal": 260000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-6",
+    "keterangan": "Tambahan cakar ayam",
+    "tanggal": "2026-11-01",
+    "tipe": "kredit",
+    "nominal": 120000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-7",
+    "keterangan": "Pasir pasang (Lunas)",
+    "tanggal": "2026-11-01",
+    "tipe": "kredit",
+    "nominal": 170000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-8",
+    "keterangan": "Dp Awal Rangka bangunan ke Pa Upit",
+    "tanggal": "2026-11-03",
+    "tipe": "kredit",
+    "nominal": 7500000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-9",
+    "keterangan": "Air mineral, Rokok Samsu, Kopi 1 renceng",
+    "tanggal": "2026-11-12",
+    "tipe": "kredit",
+    "nominal": 60500,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-10",
+    "keterangan": "Token listrik 100rb",
+    "tanggal": "2026-11-12",
+    "tipe": "kredit",
+    "nominal": 105000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-11",
+    "keterangan": "Beli multipleks 18 mc 5 lembar (Lunas)",
+    "tanggal": "2026-11-14",
+    "tipe": "kredit",
+    "nominal": 1150000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-12",
+    "keterangan": "Beli Air mineral, Kopi, Roko Jarcok 2, Garfit 1",
+    "tanggal": "2026-11-15",
+    "tipe": "kredit",
+    "nominal": 103500,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-13",
+    "keterangan": "Dp Bon Material",
+    "tanggal": "2026-11-16",
+    "tipe": "kredit",
+    "nominal": 1500000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-14",
+    "keterangan": "Beli Kopi dan Rokok",
+    "tanggal": "2026-11-17",
+    "tipe": "kredit",
+    "nominal": 30000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-15",
+    "keterangan": "Beli token listrik",
+    "tanggal": "2026-11-17",
+    "tipe": "kredit",
+    "nominal": 51000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-16",
+    "keterangan": "Uang Konsumsi Kerbak",
+    "tanggal": "2026-11-22",
+    "tipe": "kredit",
+    "nominal": 200000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-17",
+    "keterangan": "Roko Jarcok",
+    "tanggal": "2026-11-22",
+    "tipe": "kredit",
+    "nominal": 18000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-18",
+    "keterangan": "Roko Jarcok",
+    "tanggal": "2026-11-23",
+    "tipe": "kredit",
+    "nominal": 18000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-19",
+    "keterangan": "Air mineral",
+    "tanggal": "2026-11-29",
+    "tipe": "kredit",
+    "nominal": 20000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-20",
+    "keterangan": "Konsumsi Nasi bungkus, cup, kopi",
+    "tanggal": "2026-11-29",
+    "tipe": "kredit",
+    "nominal": 150000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-21",
+    "keterangan": "Dp ke 2 Rangka bangunan ke pa Upit",
+    "tanggal": "2026-12-01",
+    "tipe": "kredit",
+    "nominal": 1272500,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-22",
+    "keterangan": "Bayar Upah Uwa",
+    "tanggal": "2026-12-01",
+    "tipe": "kredit",
+    "nominal": 300000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-23",
+    "keterangan": "Kabel 15m, fiting lampu, lampu LED, saklar, stop kontak",
+    "tanggal": "2026-11-29",
+    "tipe": "kredit",
+    "nominal": 242000,
+    "status": "lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-24",
+    "keterangan": "Bon tgl 20 Nov baja ringan 0,75",
+    "tanggal": "2026-11-20",
+    "tipe": "kredit",
+    "nominal": 380000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-25",
+    "keterangan": "Bon tgl 17 Nov kramik, pasir, semen)",
+    "tanggal": "2026-11-17",
+    "tipe": "kredit",
+    "nominal": 2222000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-26",
+    "keterangan": "Bon tgl 6 Nov Reng bajring",
+    "tanggal": "2026-11-06",
+    "tipe": "kredit",
+    "nominal": 118500,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-27",
+    "keterangan": "Bon tgl 15 Nov Hebel",
+    "tanggal": "2026-11-15",
+    "tipe": "kredit",
+    "nominal": 225000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-28",
+    "keterangan": "Bon tgl 15 Nov (GRC, Hebel, besi 8)",
+    "tanggal": "2026-11-15",
+    "tipe": "kredit",
+    "nominal": 1144000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-29",
+    "keterangan": "Bon tgl 13 Nov (Hebel 1 kubik)",
+    "tanggal": "2026-11-13",
+    "tipe": "kredit",
+    "nominal": 600000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-30",
+    "keterangan": "Bon tgl 29 Nov Cat Avitex",
+    "tanggal": "2026-11-29",
+    "tipe": "kredit",
+    "nominal": 570000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-31",
+    "keterangan": "Bon tgl 22 Nov (pasir, semen, grc, mil)",
+    "tanggal": "2026-11-22",
+    "tipe": "kredit",
+    "nominal": 474000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-32",
+    "keterangan": "Bon tgl 15 Nov (pasir, semen, hebel, lem hebel) pasir dan semen sumbangan",
+    "tanggal": "2026-11-15",
+    "tipe": "kredit",
+    "nominal": 675000,
+    "status": "belum_lunas"
+  },
+  {
+    "id_impor": "rt02-bgr-20261202-48",
+    "keterangan": "Sisa Uang Pa Upit",
+    "tanggal": "2026-12-31",
+    "tipe": "kredit",
+    "nominal": 2000000,
+    "status": "belum_lunas"
+  }
+]

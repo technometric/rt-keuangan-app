@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Login Admin Kas BGR</title>
+  <link rel="stylesheet" href="/css/style.css?v=<%= assetVersion %>">
+</head>
+<body>
+  <main class="login-wrap">
+    <div class="login-card">
+      <h1 class="brand">Admin Kas BGR</h1>
+      <form method="post" action="/admin/kas-bgr/login">
+        <input type="hidden" name="token" value="<%= token %>">
+        <label>Username
+          <input class="input" name="username" autocomplete="username" required maxlength="255">
+        </label>
+        <label>Password
+          <input class="input" type="password" name="password" autocomplete="current-password" required maxlength="1024">
+        </label>
+        <% if (message) { %><p class="danger-text" role="alert"><%= message %></p><% } %>
+        <button class="btn full" type="submit">Masuk</button>
+      </form>
+      <p><a href="/umum/kas-bgr">Lihat rekap kas BGR</a></p>
+    </div>
+  </main>
+</body>
+</html>

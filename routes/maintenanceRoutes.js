@@ -9,6 +9,8 @@ const WajibIwk = require('../models/WajibIwk');
 const ParameterIwk = require('../models/ParameterIwk');
 const IuranWajib = require('../models/IuranWajib');
 const TransaksiKas = require('../models/TransaksiKas');
+const TransaksiBgr = require('../models/TransaksiBgr');
+const DonaturBgr = require('../models/DonaturBgr');
 const BuktiTransferIwk = require('../models/BuktiTransferIwk');
 const AuditTrail = require('../models/AuditTrail');
 
@@ -22,6 +24,8 @@ const collections = [
   { key: 'iuran_wajib', model: IuranWajib },
   { key: 'bukti_transfer_iwk', model: BuktiTransferIwk },
   { key: 'transaksi_kas', model: TransaksiKas },
+  { key: 'transaksi_bgr', model: TransaksiBgr },
+  { key: 'donatur_bgr', model: DonaturBgr },
   { key: 'audit_trail', model: AuditTrail }
 ];
 

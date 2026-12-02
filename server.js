@@ -53,6 +53,7 @@ app.get(['/admin/login', '/admin/login/'], (req, res) => {
 
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/', require('./routes/pageRoutes'));
+app.use('/', require('./routes/bgrRoutes'));
 app.use('/api/wajib-iwk', require('./routes/wajibIwkRoutes'));
 app.use('/api/parameter-iwk', require('./routes/parameterRoutes'));
 app.use('/api/iuran-wajib', require('./routes/iuranRoutes'));

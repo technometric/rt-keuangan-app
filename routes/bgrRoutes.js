@@ -1,0 +1,306 @@
+const express = require('express');
+const multer = require('multer');
+const bcrypt = require('bcryptjs');
+const path = require('path');
+const { randomBytes } = require('crypto');
+const TransaksiBgr = require('../models/TransaksiBgr');
+const DonaturBgr = require('../models/DonaturBgr');
+const User = require('../models/User');
+const { pageRole } = require('../middleware/auth');
+const { tulisAudit } = require('../utils/audit');
+
+const router = express.Router();
+const admin = pageRole('admin');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024, files: 1, fields: 1 } }).single('transaksiJson');
+const contohJson = path.join(__dirname, '../data/transaksi-bgr-rt02-2026-12-02.json');
+const adminPath = '/admin/kas-bgr';
+const loginPath = adminPath + '/login';
+const loginAttempts = new Map();
+const attemptWindow = 15 * 60 * 1000;
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, attempt] of loginAttempts) {
+    if (attempt.expiresAt <= now) loginAttempts.delete(ip);
+  }
+}, attemptWindow).unref();
+
+const donaturPath = adminPath + '/donatur';
+const dataDonaturJson = path.join(__dirname, '../data/donatur-bgr-rt02.json');
+const rupiah = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+const tanggalWib = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' });
+
+async function renderBgr(req, res, { isAdmin = false, form, editId, error, importError, importResult, donaturNotice } = {}) {
+  const [rows, donors] = await Promise.all([
+    TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean(),
+    DonaturBgr.find().select('donatur periode nominal').sort({ periode: 1, _id: 1 }).lean()
+  ]);
+  const totals = { debet: 0, kredit: 0, lunas: 0 };
+  let updatedAt;
+  for (const row of rows) {
+    totals[row.tipe] += row.nominal;
+    if (row.tipe === 'kredit' && row.status === 'lunas') totals.lunas += row.nominal;
+    row.saldo = totals.debet - totals.kredit;
+    if (!updatedAt || row.updatedAt > updatedAt) updatedAt = row.updatedAt;
+  }
+  totals.saldoKas = totals.debet - totals.lunas;
+  totals.belumLunas = totals.kredit - totals.lunas;
+  totals.kekurangan = Math.max(0, totals.kredit - totals.debet);
+
+  if (isAdmin && !req.session.bgrToken) {
+    req.session.bgrToken = randomBytes(32).toString('hex');
+  }
+  res.render('kas-bgr', {
+    isAdmin, user: isAdmin ? req.session.user : null, rows, totals, updatedAt, form,
+    editId, error, importError, importResult, donors, donaturNotice, csrfToken: req.session.bgrToken,
+    formatRupiah: amount => rupiah.format(amount),
+    formatTanggal: date => tanggalWib.format(date)
+  });
+}
+
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res)).catch(next);
+}
+
+function validateTransaction(form) {
+  const date = new Date(form.tanggal + 'T00:00:00.000Z');
+  let error;
+  if (!form.keterangan || form.keterangan.length > 255) {
+    error = 'Isi nama transaksi dengan maksimal 255 karakter.';
+  } else if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(form.tanggal) ||
+      Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== form.tanggal) {
+    error = 'Pilih tanggal transaksi yang valid.';
+  } else if (!/^[1-9][0-9]{0,11}$/.test(form.nominal)) {
+    error = 'Masukkan nominal dalam rupiah utuh antara 1 dan 999.999.999.999.';
+  } else if (!['debet', 'kredit'].includes(form.tipe) ||
+      (form.tipe === 'kredit' && !['lunas', 'belum_lunas'].includes(form.status))) {
+    error = 'Pilih jenis transaksi dan status kredit yang valid.';
+  }
+
+  if (error) return { error };
+
+  const data = {
+    keterangan: form.keterangan,
+    tanggal: date,
+    tipe: form.tipe,
+    nominal: Number(form.nominal),
+    status: form.tipe === 'kredit' ? form.status : null
+  };
+  return { data };
+}
+
+router.get('/umum/kas-bgr', asyncRoute((req, res) => renderBgr(req, res)));
+function renderBgrLogin(req, res, message) {
+  return res.render('login-bgr', { token: req.session.bgrLoginToken, message });
+}
+
+router.get(adminPath, asyncRoute((req, res) => {
+  if (req.session.user?.role === 'admin') return renderBgr(req, res, { isAdmin: true });
+  req.session.bgrLoginToken ||= randomBytes(32).toString('hex');
+  return renderBgrLogin(req, res);
+}));
+
+router.post(loginPath, asyncRoute(async (req, res) => {
+  const { username, password, token } = req.body || {};
+  if (!req.session.bgrLoginToken || token !== req.session.bgrLoginToken) return res.sendStatus(403);
+  if (typeof username !== 'string' || !username.trim() || username.length > 255 ||
+      typeof password !== 'string' || !password || password.length > 1024) {
+    return renderBgrLogin(req, res.status(400), 'Masukkan username dan password yang valid.');
+  }
+
+  const now = Date.now();
+  let attempt = loginAttempts.get(req.ip);
+  if (!attempt || attempt.expiresAt <= now) {
+    attempt = { count: 0, expiresAt: now + attemptWindow };
+    loginAttempts.set(req.ip, attempt);
+  }
+  if (attempt.count >= 10) {
+    res.set('Retry-After', String(Math.ceil((attempt.expiresAt - now) / 1000)));
+    return renderBgrLogin(req, res.status(429), 'Terlalu banyak percobaan. Coba lagi dalam beberapa menit.');
+  }
+  attempt.count++;
+
+  const user = await User.findOne({ username: username.trim(), aktif: true, role: 'admin' });
+  if (!user || !await bcrypt.compare(password, user.password)) {
+    return renderBgrLogin(req, res.status(401), 'Username atau password admin salah.');
+  }
+
+  const { publicWarga } = req.session;
+  await new Promise((resolve, reject) => req.session.regenerate(err => err ? reject(err) : resolve()));
+  if (publicWarga) req.session.publicWarga = publicWarga;
+  req.session.user = { id: user._id, nama: user.nama, role: user.role, area: user.area };
+  await new Promise((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()));
+  return res.redirect(303, adminPath);
+}));
+router.get(adminPath + '/:id/edit', admin, asyncRoute(async (req, res) => {
+  const { id } = req.params;
+  const form = /^[a-f0-9]{24}$/i.test(id) && await TransaksiBgr.findById(id).lean();
+  if (!form) return res.sendStatus(404);
+  form.tanggal = form.tanggal.toISOString().slice(0, 10);
+  return renderBgr(req, res, { isAdmin: true, form, editId: id });
+}));
+
+router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, res) => {
+  if (!validBgrToken(req)) return res.sendStatus(403);
+  const editId = req.params.id;
+  if (editId && !/^[a-f0-9]{24}$/i.test(editId)) return res.sendStatus(404);
+  const form = {};
+  for (const name of ['keterangan', 'tanggal', 'tipe', 'nominal', 'status']) {
+    form[name] = typeof req.body[name] === 'string' ? req.body[name].trim() : '';
+  }
+
+  const { data, error } = validateTransaction(form);
+  if (error) return renderBgr(req, res.status(422), { isAdmin: true, form, editId, error });
+
+  const row = editId
+    ? await TransaksiBgr.findByIdAndUpdate(editId, data, { new: true, runValidators: true })
+    : await TransaksiBgr.create({ ...data, dibuat_oleh: req.session.user.id });
+  if (!row) return res.sendStatus(404);
+  await tulisAudit(req, editId ? 'UPDATE' : 'CREATE', 'Kas BGR', row.keterangan);
+  return res.redirect(303, adminPath);
+}));
+
+router.get(adminPath + '/data-json', admin, (req, res) => res.download(contohJson));
+
+function validBgrToken(req) {
+  return req.session.bgrToken && req.body?.csrfToken === req.session.bgrToken;
+}
+
+function deleteBgrRow(Model, auditModule, nameField, anchor) {
+  return asyncRoute(async (req, res) => {
+    if (!validBgrToken(req)) return res.sendStatus(403);
+    const { id } = req.params;
+    if (!/^[a-f0-9]{24}$/i.test(id)) return res.sendStatus(404);
+    const row = await Model.findByIdAndDelete(id);
+    if (!row) return res.sendStatus(404);
+    await tulisAudit(req, 'DELETE', auditModule, row[nameField]);
+    return res.redirect(303, adminPath + anchor);
+  });
+}
+
+router.post(adminPath + '/:id/hapus', admin,
+  deleteBgrRow(TransaksiBgr, 'Kas BGR', 'keterangan', '#transaksi-bgr'));
+
+function validateDonatur(input, fromJson) {
+  const donatur = typeof input?.donatur === 'string' ? input.donatur.trim() : '';
+  if (!donatur || donatur.length > 255) return { error: 'Isi nama donatur dengan maksimal 255 karakter.' };
+
+  const integer = value => fromJson ? value :
+    (typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : NaN);
+  const periode = integer(input.periode);
+  if (!Number.isSafeInteger(periode) || periode < 1 || periode > 999999) {
+    return { error: 'Periode harus berupa bilangan bulat antara 1 dan 999.999.' };
+  }
+  const nominal = integer(input.nominal);
+  if (!Number.isSafeInteger(nominal) || nominal < 1 || nominal > 999999999999) {
+    return { error: 'Nominal harus berupa rupiah utuh antara 1 dan 999.999.999.999.' };
+  }
+  return { data: { donatur, periode, nominal } };
+}
+
+function importJson(Model, auditModule, validate, renderResult) {
+  function readImportFile(req, res, next) {
+    upload(req, res, error => {
+      if (!error) return next();
+      renderResult(req, res.status(400), { error: 'Pilih satu file JSON dengan ukuran maksimal 1 MB.' }).catch(next);
+    });
+  }
+
+  return [readImportFile, asyncRoute(async (req, res) => {
+    if (!validBgrToken(req)) return res.sendStatus(403);
+
+    const reject = error => renderResult(req, res.status(422), { error });
+    if (!req.file) return reject('Pilih file JSON yang akan diimpor.');
+
+    let rows;
+    try {
+      rows = JSON.parse(req.file.buffer.toString('utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      return reject('File berisi JSON yang tidak valid.');
+    }
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > 1000) {
+      return reject('File harus berisi daftar dengan 1 sampai 1.000 baris.');
+    }
+
+    const ids = new Set();
+    const entries = [];
+    for (const [index, row] of rows.entries()) {
+      const label = `Baris ke-${index + 1}`;
+      const id = row?.id_impor;
+      if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+        return reject(`${label} harus memiliki id_impor yang valid.`);
+      }
+      if (ids.has(id)) return reject(`${label} memiliki id_impor yang sama dengan baris lain.`);
+      const { data, error } = validate(row);
+      if (error) return reject(`${label}. ${error}`);
+      ids.add(id);
+      entries.push({ id_impor: id, ...data });
+    }
+
+    // Keep previously imported rows and any subsequent admin edits.
+    await Model.createIndexes();
+    const now = new Date();
+    const result = await Model.bulkWrite(entries.map(entry => ({
+      updateOne: {
+        filter: { id_impor: entry.id_impor },
+        update: { $setOnInsert: {
+          ...entry, dibuat_oleh: req.session.user.id, createdAt: now, updatedAt: now
+        } },
+        upsert: true,
+        timestamps: false
+      }
+    })));
+    const added = result.upsertedCount;
+    const skipped = result.matchedCount;
+    await tulisAudit(req, 'IMPORT', auditModule,
+      `${added} baris ditambahkan, ${skipped} sudah ada`);
+    return renderResult(req, res, { added, skipped });
+  })];
+}
+
+router.post(adminPath + '/impor-json', admin, ...importJson(TransaksiBgr, 'Kas BGR', row => validateTransaction({
+  keterangan: typeof row.keterangan === 'string' ? row.keterangan.trim() : '',
+  tanggal: typeof row.tanggal === 'string' ? row.tanggal : '',
+  tipe: row.tipe,
+  nominal: Number.isSafeInteger(row.nominal) ? String(row.nominal) : '',
+  status: row.status
+}), (req, res, { error, added, skipped }) => renderBgr(req, res, {
+  isAdmin: true,
+  importError: error,
+  importResult: error ? undefined : { added, skipped }
+})));
+
+router.get(donaturPath + '/data-json', admin, (req, res) => res.download(dataDonaturJson));
+router.get(donaturPath + '/:id/edit', admin, asyncRoute(async (req, res) => {
+  const { id } = req.params;
+  const form = /^[a-f0-9]{24}$/i.test(id) && await DonaturBgr.findById(id).lean();
+  if (!form) return res.sendStatus(404);
+  return renderBgr(req, res, { isAdmin: true, donaturNotice: { form, editId: id } });
+}));
+
+router.post([donaturPath, donaturPath + '/:id/edit'], admin, asyncRoute(async (req, res) => {
+  if (!validBgrToken(req)) return res.sendStatus(403);
+  const editId = req.params.id;
+  if (editId && !/^[a-f0-9]{24}$/i.test(editId)) return res.sendStatus(404);
+  const { data, error } = validateDonatur(req.body, false);
+  if (error) return renderBgr(req, res.status(422), {
+    isAdmin: true, donaturNotice: { error, form: req.body, editId }
+  });
+
+  const row = editId
+    ? await DonaturBgr.findByIdAndUpdate(editId, data, { new: true, runValidators: true })
+    : await DonaturBgr.create({ ...data, dibuat_oleh: req.session.user.id });
+  if (!row) return res.sendStatus(404);
+  await tulisAudit(req, editId ? 'UPDATE' : 'CREATE', 'Donatur BGR', row.donatur);
+  return res.redirect(303, adminPath + '#donatur-bgr');
+}));
+
+router.post(donaturPath + '/:id/hapus', admin,
+  deleteBgrRow(DonaturBgr, 'Donatur BGR', 'donatur', '#donatur-bgr'));
+
+router.post(donaturPath + '/impor-json', admin, ...importJson(
+  DonaturBgr, 'Donatur BGR', row => validateDonatur(row, true),
+  (req, res, donaturNotice) => renderBgr(req, res, { isAdmin: true, donaturNotice })
+));
+
+module.exports = router;

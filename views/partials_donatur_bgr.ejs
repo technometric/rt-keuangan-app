@@ -1,0 +1,74 @@
+<section class="public-panel" id="donatur-bgr" aria-labelledby="judul-donatur-bgr">
+  <h2 id="judul-donatur-bgr">Donatur Pembangunan BGR</h2>
+  <% if (isAdmin) { %>
+    <% if (donaturNotice?.error) { %>
+      <p class="danger-text" role="alert"><%= donaturNotice.error %></p>
+    <% } else if (donaturNotice?.added !== undefined) { %>
+      <p class="success-text" role="status"><%= donaturNotice.added %> donasi ditambahkan. <%= donaturNotice.skipped %> sudah ada.</p>
+    <% } %>
+
+    <% const donaturEditId = donaturNotice?.editId; %>
+    <form method="post" action="/admin/kas-bgr/donatur<%= donaturEditId ? '/' + donaturEditId + '/edit' : '' %>#donatur-bgr">
+      <h3><%= donaturEditId ? 'Edit donatur' : 'Tambah donatur' %></h3>
+      <input type="hidden" name="csrfToken" value="<%= csrfToken %>">
+      <div class="row">
+        <label>Donatur
+          <input class="input" name="donatur" required maxlength="255" value="<%= donaturNotice?.form?.donatur %>">
+        </label>
+        <label>Periode
+          <input class="input" name="periode" type="number" required min="1" max="999999" step="1" value="<%= donaturNotice?.form?.periode %>">
+        </label>
+        <label>Nominal (Rp)
+          <input class="input" name="nominal" type="number" required min="1" max="999999999999" step="1" value="<%= donaturNotice?.form?.nominal %>">
+        </label>
+      </div>
+      <div class="actions">
+        <button class="btn" type="submit">Simpan donatur</button>
+        <% if (donaturEditId) { %><a class="btn muted" href="/admin/kas-bgr#donatur-bgr">Batal edit</a><% } %>
+      </div>
+    </form>
+
+    <form method="post" action="/admin/kas-bgr/donatur/impor-json#donatur-bgr" enctype="multipart/form-data">
+      <h3>Impor donatur dari JSON</h3>
+      <p><a class="mini-btn" href="/admin/kas-bgr/donatur/data-json">Unduh JSON donatur periode 1 dan 2</a></p>
+      <input type="hidden" name="csrfToken" value="<%= csrfToken %>">
+      <label>File donatur JSON
+        <input class="input" type="file" name="transaksiJson" accept=".json,application/json" required>
+      </label>
+      <button class="btn" type="submit">Impor donatur</button>
+    </form>
+  <% } %>
+
+  <% if (donors.length) { %>
+    <div class="public-table-scroll" tabindex="0" role="region" aria-labelledby="judul-donatur-bgr" style="margin-top:1rem">
+      <table class="public-table">
+        <thead>
+          <tr>
+            <th scope="col">No</th>
+            <th scope="col">Donatur</th>
+            <th scope="col">Periode</th>
+            <th scope="col">Nominal</th>
+            <% if (isAdmin) { %><th scope="col">Aksi</th><% } %>
+          </tr>
+        </thead>
+        <tbody>
+          <% donors.forEach((row, index) => { %>
+            <tr>
+              <td><%= index + 1 %></td>
+              <td style="white-space:normal;overflow-wrap:anywhere"><%= row.donatur %></td>
+              <td><%= row.periode %></td>
+              <td><%= formatRupiah(row.nominal) %></td>
+              <% if (isAdmin) { %>
+                <td>
+                  <%- include('partials_aksi_bgr', { rowPath: '/admin/kas-bgr/donatur/' + row._id, editAnchor: '#donatur-bgr', rowName: row.donatur }) %>
+                </td>
+              <% } %>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } else { %>
+    <p>Belum ada data donatur BGR.</p>
+  <% } %>
+</section>
