@@ -7,6 +7,7 @@ const TransaksiBgr = require('../models/TransaksiBgr');
 const DonaturBgr = require('../models/DonaturBgr');
 const User = require('../models/User');
 const { pageRole } = require('../middleware/auth');
+const { writeBgrTablePdf } = require('../utils/bgrTablePdf');
 const { tulisAudit } = require('../utils/audit');
 
 const router = express.Router();
@@ -28,13 +29,15 @@ setInterval(() => {
 const donaturPath = adminPath + '/donatur';
 const dataDonaturJson = path.join(__dirname, '../data/donatur-bgr-rt02.json');
 const rupiah = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+const tanggalPdf = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Jakarta' });
 const tanggalWib = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' });
 
-async function renderBgr(req, res, { isAdmin = false, form, editId, error, importError, importResult, donaturNotice } = {}) {
-  const [rows, donors] = await Promise.all([
-    TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean(),
-    DonaturBgr.find().select('donatur periode nominal').sort({ periode: 1, _id: 1 }).lean()
-  ]);
+function listDonatur() {
+  return DonaturBgr.find().select('donatur periode nominal').sort({ periode: 1, _id: 1 }).lean();
+}
+
+async function buildKasBgr() {
+  const rows = await TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean();
   const totals = { debet: 0, kredit: 0, lunas: 0 };
   let updatedAt;
   for (const row of rows) {
@@ -47,6 +50,11 @@ async function renderBgr(req, res, { isAdmin = false, form, editId, error, impor
   totals.belumLunas = totals.kredit - totals.lunas;
   totals.kekurangan = Math.max(0, totals.kredit - totals.debet);
 
+  return { rows, totals, updatedAt };
+}
+
+async function renderBgr(req, res, { isAdmin = false, form, editId, error, importError, importResult, donaturNotice } = {}) {
+  const [{ rows, totals, updatedAt }, donors] = await Promise.all([buildKasBgr(), listDonatur()]);
   if (isAdmin && !req.session.bgrToken) {
     req.session.bgrToken = randomBytes(32).toString('hex');
   }
@@ -90,6 +98,41 @@ function validateTransaction(form) {
 }
 
 router.get('/umum/kas-bgr', asyncRoute((req, res) => renderBgr(req, res)));
+router.get('/umum/kas-bgr/unduh/:tabel.pdf', asyncRoute(async (req, res) => {
+  const money = value => rupiah.format(value).replace(/\s/g, ' ');
+  if (req.params.tabel === 'donatur') {
+    const donors = await listDonatur();
+    return writeBgrTablePdf(res, {
+      title: 'Donatur Pembangunan BGR',
+      filename: 'donatur-bgr',
+      columns: [
+        { label: 'No', width: 42 }, { label: 'Donatur', width: 286 },
+        { label: 'Periode', width: 75, align: 'center' }, { label: 'Nominal', width: 126, align: 'right' }
+      ],
+      rows: donors.map((row, i) => [String(i + 1), row.donatur, String(row.periode), money(row.nominal)])
+    });
+  }
+  if (req.params.tabel !== 'kas') return res.sendStatus(404);
+
+  const { rows, totals } = await buildKasBgr();
+  return writeBgrTablePdf(res, {
+    title: 'Transaksi Kas Pembangunan BGR',
+    filename: 'transaksi-kas-bgr',
+    columns: [
+      { label: 'No', width: 37 }, { label: 'Nama', width: 236 }, { label: 'Tanggal', width: 91 },
+      { label: 'Kredit', width: 100, align: 'right' }, { label: 'Status Kredit', width: 94 },
+      { label: 'Debet', width: 109, align: 'right' }, { label: 'Saldo', width: 111, align: 'right' }
+    ],
+    rows: rows.map((row, i) => [
+      String(i + 1), row.keterangan, tanggalPdf.format(row.tanggal),
+      row.tipe === 'kredit' ? money(row.nominal) : '-',
+      row.tipe === 'kredit' ? (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') : '-',
+      row.tipe === 'debet' ? money(row.nominal) : '-', money(row.saldo)
+    ]),
+    total: ['', 'Total', '', money(totals.kredit), money(totals.lunas) + ' lunas', money(totals.debet), money(totals.debet - totals.kredit)]
+  });
+}));
+
 function renderBgrLogin(req, res, message) {
   return res.render('login-bgr', { token: req.session.bgrLoginToken, message });
 }

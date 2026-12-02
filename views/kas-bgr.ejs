@@ -106,6 +106,7 @@
     <section class="public-panel" aria-labelledby="transaksi-bgr">
       <h2 id="transaksi-bgr">Transaksi kas BGR</h2>
       <% if (rows.length) { %>
+        <% if (!isAdmin) { %><%- include('partials_unduh_bgr', { tableKind: 'kas' }) %><% } %>
         <p class="sub">Transaksi diurutkan dari tanggal terlama ke terbaru. Saldo berjalan memperhitungkan seluruh biaya, termasuk kredit yang belum lunas.</p>
         <div class="public-table-scroll" tabindex="0" role="region" aria-labelledby="transaksi-bgr">
           <table class="public-table">
@@ -161,5 +162,6 @@
     </section>
     <%- include("partials_donatur_bgr") %>
   </main>
+<% if (!isAdmin) { %><script defer src="/js/bgr-download.js?v=<%= assetVersion %>"></script><% } %>
 </body>
 </html>

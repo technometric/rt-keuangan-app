@@ -40,6 +40,7 @@
   <% } %>
 
   <% if (donors.length) { %>
+    <% if (!isAdmin) { %><%- include('partials_unduh_bgr', { tableKind: 'donatur' }) %><% } %>
     <div class="public-table-scroll" tabindex="0" role="region" aria-labelledby="judul-donatur-bgr" style="margin-top:1rem">
       <table class="public-table">
         <thead>
