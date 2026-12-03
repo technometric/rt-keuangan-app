@@ -6,12 +6,18 @@ const { randomBytes } = require('crypto');
 const TransaksiBgr = require('../models/TransaksiBgr');
 const DonaturBgr = require('../models/DonaturBgr');
 const User = require('../models/User');
-const { pageRole } = require('../middleware/auth');
+const { pageRole, requireRole } = require('../middleware/auth');
 const { writeBgrTablePdf } = require('../utils/bgrTablePdf');
 const { tulisAudit } = require('../utils/audit');
 
 const router = express.Router();
 const admin = pageRole('admin');
+const mobilePath = '/api/bgr-mobile';
+const mobileAdmin = requireRole('admin');
+router.use(mobilePath, (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024, files: 1, fields: 1 } }).single('transaksiJson');
 const contohJson = path.join(__dirname, '../data/transaksi-bgr-rt02-2026-12-02.json');
 const adminPath = '/admin/kas-bgr';
@@ -37,11 +43,22 @@ function listDonatur() {
 }
 
 async function buildKasBgr() {
-  const rows = await TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean();
+  const [rows, additions] = await Promise.all([
+    TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean(),
+    DonaturBgr.aggregate([
+      { $match: { periode: 2, kas_gelombang: { $exists: true } } },
+      { $group: { _id: '$kas_gelombang', nominal: { $sum: '$nominal' }, updatedAt: { $max: '$updatedAt' } } }
+    ])
+  ]);
+  // The donor record is the source of the increment, so a retry or donor edit cannot double-count it.
+  const byKas = new Map(additions.map(entry => [String(entry._id), entry]));
   const totals = { debet: 0, kredit: 0, lunas: 0 };
   let updatedAt;
   let saldo = 0;
   for (const row of rows) {
+    const adjustment = byKas.get(String(row._id));
+    if (row.tipe === 'debet' && adjustment) row.nominal += adjustment.nominal;
+    if (adjustment && (!updatedAt || adjustment.updatedAt > updatedAt)) updatedAt = adjustment.updatedAt;
     const debet = row.tipe === 'debet' ? row.nominal : 0;
     const kredit = row.tipe === 'kredit' ? Math.max(0, row.nominal) : 0;
     totals.debet += debet;
@@ -140,6 +157,9 @@ router.get('/umum/kas-bgr/unduh/:tabel.pdf', asyncRoute(async (req, res) => {
 }));
 
 function renderBgrLogin(req, res, message) {
+  if (req.path.startsWith(mobilePath)) {
+    return res.json({ token: req.session.bgrLoginToken, message });
+  }
   return res.render('login-bgr', { token: req.session.bgrLoginToken, message });
 }
 
@@ -149,7 +169,12 @@ router.get(adminPath, asyncRoute((req, res) => {
   return renderBgrLogin(req, res);
 }));
 
-router.post(loginPath, asyncRoute(async (req, res) => {
+router.get(mobilePath + '/login', (req, res) => {
+  req.session.bgrLoginToken ||= randomBytes(32).toString('hex');
+  return renderBgrLogin(req, res);
+});
+
+router.post([loginPath, mobilePath + '/login'], asyncRoute(async (req, res) => {
   const { username, password, token } = req.body || {};
   if (!req.session.bgrLoginToken || token !== req.session.bgrLoginToken) return res.sendStatus(403);
   if (typeof username !== 'string' || !username.trim() || username.length > 255 ||
@@ -178,7 +203,10 @@ router.post(loginPath, asyncRoute(async (req, res) => {
   await new Promise((resolve, reject) => req.session.regenerate(err => err ? reject(err) : resolve()));
   if (publicWarga) req.session.publicWarga = publicWarga;
   req.session.user = { id: user._id, nama: user.nama, role: user.role, area: user.area };
+  const mobile = req.path.startsWith(mobilePath);
+  if (mobile) req.session.bgrToken = randomBytes(32).toString('hex');
   await new Promise((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()));
+  if (mobile) return res.json({ nama: user.nama, csrfToken: req.session.bgrToken });
   return res.redirect(303, adminPath);
 }));
 router.get(adminPath + '/:id/edit', admin, asyncRoute(async (req, res) => {
@@ -186,7 +214,8 @@ router.get(adminPath + '/:id/edit', admin, asyncRoute(async (req, res) => {
   const form = /^[a-f0-9]{24}$/i.test(id) && await TransaksiBgr.findById(id).lean();
   if (!form) return res.sendStatus(404);
   form.tanggal = form.tanggal.toISOString().slice(0, 10);
-  return renderBgr(req, res, { isAdmin: true, form, editId: id });
+  const linkedDonations = Boolean(await DonaturBgr.exists({ kas_gelombang: id }));
+  return renderBgr(req, res, { isAdmin: true, form: { ...form, linkedDonations }, editId: id });
 }));
 
 router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, res) => {
@@ -199,6 +228,11 @@ router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, 
   }
 
   const { data, error } = validateTransaction(form);
+  if (editId) form.linkedDonations = Boolean(await DonaturBgr.exists({ kas_gelombang: editId }));
+  if (data && form.linkedDonations && (data.tipe !== 'debet' || !/^Donasi Gelombang 2$/i.test(data.keterangan))) {
+    return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
+      error: 'Transaksi yang terhubung harus tetap berjenis Debet dan bernama Donasi Gelombang 2.' });
+  }
   if (error) return renderBgr(req, res.status(422), { isAdmin: true, form, editId, error });
 
   const row = editId
@@ -220,6 +254,10 @@ function deleteBgrRow(Model, auditModule, nameField, anchor) {
     if (!validBgrToken(req)) return res.sendStatus(403);
     const { id } = req.params;
     if (!/^[a-f0-9]{24}$/i.test(id)) return res.sendStatus(404);
+    if (Model === TransaksiBgr && await DonaturBgr.exists({ kas_gelombang: id })) {
+      return renderBgr(req, res.status(409), { isAdmin: true,
+        error: 'Hapus donatur yang terhubung sebelum menghapus transaksi Donasi Gelombang 2.' });
+    }
     const row = await Model.findByIdAndDelete(id);
     if (!row) return res.sendStatus(404);
     await tulisAudit(req, 'DELETE', auditModule, row[nameField]);
@@ -351,5 +389,57 @@ router.post(donaturPath + '/impor-json', admin, ...importJson(
   DonaturBgr, 'Donatur BGR', row => validateDonatur(row, true),
   (req, res, donaturNotice) => renderBgr(req, res, { isAdmin: true, donaturNotice })
 ));
+
+function mobileCreate(Model, auditModule, validate, nameField) {
+  return asyncRoute(async (req, res) => {
+    if (!validBgrToken(req)) return res.status(403).json({ message: 'Sesi berakhir. Silakan masuk lagi.' });
+    const { id, ...input } = req.body || {};
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) {
+      return res.status(422).json({ message: 'ID pengiriman tidak valid.' });
+    }
+    const { data, error } = validate(input);
+    if (error) return res.status(422).json({ message: error });
+    const existing = await Model.findById(id).select('dibuat_oleh kas_gelombang').lean();
+    if (existing) {
+      if (String(existing.dibuat_oleh) !== String(req.session.user.id)) {
+        return res.status(409).json({ message: 'ID pengiriman sudah dipakai.' });
+      }
+      return res.json({ message: 'Data sudah tersimpan.' });
+    }
+    if (Model === DonaturBgr && data.periode === 2) {
+      const target = await TransaksiBgr.findOne({
+        tipe: 'debet', keterangan: /^Donasi Gelombang 2$/i
+      }).sort({ tanggal: 1, _id: 1 }).select('_id').lean();
+      if (!target) {
+        return res.status(409).json({ message: 'Tambahkan transaksi Debet bernama Donasi Gelombang 2 di kas BGR terlebih dahulu.' });
+      }
+      data.kas_gelombang = target._id;
+    }
+
+    const now = new Date();
+    const result = await Model.updateOne({ _id: id }, {
+      $setOnInsert: { ...data, dibuat_oleh: req.session.user.id, createdAt: now, updatedAt: now }
+    }, { upsert: true, timestamps: false });
+    if (result.upsertedCount) await tulisAudit(req, 'CREATE', auditModule, data[nameField]);
+    return res.status(result.upsertedCount ? 201 : 200).json({
+      message: data.kas_gelombang ? 'Donasi tersimpan. Nominal Gelombang 2 diperbarui.' : 'Data tersimpan.'
+    });
+  });
+}
+
+router.get(mobilePath + '/ringkasan', mobileAdmin, asyncRoute(async (req, res) => {
+  const { rows, totals } = await buildKasBgr();
+  const gelombang2 = rows.find(row => row.tipe === 'debet' && /^Donasi Gelombang 2$/i.test(row.keterangan));
+  return res.json({ saldo: totals.saldoKas, gelombang2: gelombang2?.nominal ?? null });
+}));
+router.post(mobilePath + '/kas', mobileAdmin, mobileCreate(TransaksiBgr, 'Kas BGR', row => validateTransaction({
+  keterangan: typeof row.keterangan === 'string' ? row.keterangan.trim() : '',
+  tanggal: typeof row.tanggal === 'string' ? row.tanggal : '',
+  tipe: row.tipe,
+  nominal: Number.isSafeInteger(row.nominal) ? String(row.nominal) : '',
+  status: row.status
+}), 'keterangan'));
+router.post(mobilePath + '/donatur', mobileAdmin,
+  mobileCreate(DonaturBgr, 'Donatur BGR', row => validateDonatur(row, true), 'donatur'));
 
 module.exports = router;
