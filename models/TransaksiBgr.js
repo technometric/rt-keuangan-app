@@ -6,8 +6,10 @@ const schema = new mongoose.Schema({
   tanggal: { type: Date, required: true },
   tipe: { type: String, enum: ['debet', 'kredit'], required: true },
   nominal: {
-    type: Number, required: true, min: 1, max: 999999999999,
-    validate: Number.isSafeInteger
+    type: Number, required: true, min: -999999999999, max: 999999999999,
+    validate(value) {
+      return Number.isSafeInteger(value) && (value > 0 || (value < 0 && this.get('tipe') === 'kredit'));
+    }
   },
   status: { type: String, enum: ['lunas', 'belum_lunas'], required() { return this.tipe === 'kredit'; } },
   dibuat_oleh: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }

@@ -38,9 +38,11 @@
                 <option value="kredit" <%= form?.tipe === 'kredit' ? 'selected' : '' %>>Kredit / Biaya</option>
               </select>
             </label>
-            <label>Nominal (Rp)
-              <input class="input" type="number" name="nominal" min="1" max="999999999999" step="1" required value="<%= form?.nominal %>">
-            </label>
+            <div>
+              <label for="bgr-nominal">Nominal (Rp)</label>
+              <input class="input" type="text" name="nominal" id="bgr-nominal" inputmode="<%= form?.tipe === 'kredit' ? 'text' : 'numeric' %>" pattern="<%= form?.tipe === 'kredit' ? '-?' : '' %>[1-9][0-9]{0,11}" maxlength="13" required value="<%= form?.nominal %>">
+              <button class="mini-btn" type="button" id="bgr-toggle-minus" <%= form?.tipe === 'kredit' ? '' : 'hidden' %>>Ubah tanda (+/−)</button>
+            </div>
           </div>
           <div class="row">
             <label id="bgr-status">Status kredit
@@ -75,11 +77,21 @@
       <% } %>
       <script>
         const tipe = document.getElementById('bgr-tipe');
+        const nominal = document.getElementById('bgr-nominal');
+        const toggleMinus = document.getElementById('bgr-toggle-minus');
         const statusField = document.getElementById('bgr-status');
         function syncStatus() {
-          statusField.hidden = tipe.value !== 'kredit';
-          statusField.querySelector('select').disabled = statusField.hidden;
+          const isKredit = tipe.value === 'kredit';
+          statusField.hidden = !isKredit;
+          statusField.querySelector('select').disabled = !isKredit;
+          toggleMinus.hidden = !isKredit;
+          nominal.inputMode = isKredit ? 'text' : 'numeric';
+          nominal.pattern = (isKredit ? '-?' : '') + '[1-9][0-9]{0,11}';
         }
+        toggleMinus.addEventListener('click', () => {
+          nominal.value = nominal.value.startsWith('-') ? nominal.value.slice(1) : '-' + nominal.value;
+          nominal.focus();
+        });
         tipe.addEventListener('change', syncStatus);
         syncStatus();
       </script>
@@ -107,7 +119,7 @@
       <h2 id="transaksi-bgr">Transaksi kas BGR</h2>
       <% if (rows.length) { %>
         <% if (!isAdmin) { %><%- include('partials_unduh_bgr', { tableKind: 'kas' }) %><% } %>
-        <p class="sub">Transaksi diurutkan dari tanggal terlama ke terbaru. Saldo berjalan memperhitungkan seluruh biaya, termasuk kredit yang belum lunas.</p>
+        <p class="sub">Transaksi diurutkan dari tanggal terlama ke terbaru. Saldo berjalan bertambah dari debet dan berkurang dari kredit positif. Kredit minus yang berstatus Lunas tetap dihitung dalam total lunas.</p>
         <div class="public-table-scroll" tabindex="0" role="region" aria-labelledby="transaksi-bgr">
           <table class="public-table">
             <thead>

@@ -40,10 +40,15 @@ async function buildKasBgr() {
   const rows = await TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean();
   const totals = { debet: 0, kredit: 0, lunas: 0 };
   let updatedAt;
+  let saldo = 0;
   for (const row of rows) {
-    totals[row.tipe] += row.nominal;
-    if (row.tipe === 'kredit' && row.status === 'lunas') totals.lunas += row.nominal;
-    row.saldo = totals.debet - totals.kredit;
+    const debet = row.tipe === 'debet' ? row.nominal : 0;
+    const kredit = row.tipe === 'kredit' ? Math.max(0, row.nominal) : 0;
+    totals.debet += debet;
+    totals.kredit += kredit;
+    if (row.tipe === 'kredit' && row.status === 'lunas') totals.lunas += Math.abs(row.nominal);
+    saldo += debet - kredit;
+    row.saldo = saldo;
     if (!updatedAt || row.updatedAt > updatedAt) updatedAt = row.updatedAt;
   }
   totals.saldoKas = totals.debet - totals.lunas;
@@ -71,6 +76,7 @@ function asyncRoute(handler) {
 }
 
 function validateTransaction(form) {
+  const nominalPattern = form.tipe === 'kredit' ? /^-?[1-9][0-9]{0,11}$/ : /^[1-9][0-9]{0,11}$/;
   const date = new Date(form.tanggal + 'T00:00:00.000Z');
   let error;
   if (!form.keterangan || form.keterangan.length > 255) {
@@ -78,8 +84,8 @@ function validateTransaction(form) {
   } else if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(form.tanggal) ||
       Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== form.tanggal) {
     error = 'Pilih tanggal transaksi yang valid.';
-  } else if (!/^[1-9][0-9]{0,11}$/.test(form.nominal)) {
-    error = 'Masukkan nominal dalam rupiah utuh antara 1 dan 999.999.999.999.';
+  } else if (!nominalPattern.test(form.nominal)) {
+    error = 'Isi nominal rupiah utuh dengan nilai absolut 1 sampai 999.999.999.999. Nilai minus hanya untuk kredit.';
   } else if (!['debet', 'kredit'].includes(form.tipe) ||
       (form.tipe === 'kredit' && !['lunas', 'belum_lunas'].includes(form.status))) {
     error = 'Pilih jenis transaksi dan status kredit yang valid.';
