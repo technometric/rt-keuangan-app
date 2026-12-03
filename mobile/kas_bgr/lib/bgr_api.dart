@@ -2,6 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
+
+const defaultServer = String.fromEnvironment(
+  'BGR_SERVER_URL',
+  defaultValue: 'http://iwk.gerdik.my.id',
+);
+
 class BgrError implements Exception {
   const BgrError(this.message, [this.status]);
   final String message;
@@ -9,6 +16,8 @@ class BgrError implements Exception {
 }
 
 class BgrApi {
+  static const _sessionStore = MethodChannel('kas_bgr/session');
+  static const _sessionCookie = 'connect.sid';
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   final _cookies = <String, Cookie>{};
   Uri? _base;
@@ -43,7 +52,13 @@ class BgrApi {
             bytes[0] == 127 ||
             (bytes[0] == 192 && bytes[1] == 168) ||
             (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31));
-    if (uri.scheme != 'https' && !(uri.scheme == 'http' && local)) {
+    final configured = Uri.tryParse(defaultServer);
+    final configuredHttp =
+        configured?.scheme == 'http' &&
+        uri.host == configured?.host &&
+        uri.port == configured?.port;
+    if (uri.scheme != 'https' &&
+        !(uri.scheme == 'http' && (local || configuredHttp))) {
       throw const BgrError(
         'Gunakan HTTPS, atau HTTP dengan IP jaringan lokal.',
       );
@@ -67,6 +82,22 @@ class BgrApi {
       request.write(jsonEncode(body));
     }
     final response = await request.close().timeout(const Duration(seconds: 20));
+    final location = response.headers.value(HttpHeaders.locationHeader);
+    if (body == null &&
+        _base!.scheme == 'http' &&
+        _cookies.isEmpty &&
+        response.isRedirect &&
+        location != null) {
+      final target = _base!.resolve(location);
+      if (target.scheme == 'https' &&
+          target.host == _base!.host &&
+          target.userInfo.isEmpty &&
+          target.path == path) {
+        await response.drain<void>();
+        _base = target.replace(path: '/', query: null, fragment: null);
+        return _request(path);
+      }
+    }
     for (final cookie in response.cookies) {
       if (cookie.maxAge == 0) {
         _cookies.remove(cookie.name);
@@ -108,7 +139,31 @@ class BgrApi {
       'token': challenge['token'],
     });
     _csrf = result['csrfToken'] as String;
+    final cookie = _cookies[_sessionCookie];
+    if (cookie != null) {
+      await _sessionStore.invokeMethod<void>(
+        'write',
+        jsonEncode({'server': _base.toString(), 'cookie': cookie.value}),
+      );
+    }
     return result['nama'] as String;
+  }
+
+  Future<String?> resume() async {
+    final saved = await _sessionStore.invokeMethod<String>('read');
+    if (saved == null) return null;
+    final data = jsonDecode(saved) as Map<String, dynamic>;
+    _base = serverUri(data['server'] as String);
+    _cookies[_sessionCookie] = Cookie(_sessionCookie, data['cookie'] as String);
+    try {
+      final result = await _request('/api/bgr-mobile/sesi');
+      _csrf = result['csrfToken'] as String;
+      return result['nama'] as String;
+    } on BgrError catch (error) {
+      if (error.status != 401 && error.status != 403) rethrow;
+      await forgetSession();
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> summary() =>
@@ -126,8 +181,13 @@ class BgrApi {
     try {
       await _request('/api/auth/logout', {});
     } finally {
-      clear();
+      await forgetSession();
     }
+  }
+
+  Future<void> forgetSession() async {
+    clear();
+    await _sessionStore.invokeMethod<void>('clear');
   }
 
   void clear() {

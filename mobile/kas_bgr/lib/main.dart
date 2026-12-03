@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'bgr_api.dart';
+import 'rupiah_input.dart';
 
 const navy = Color(0xff122f3b);
 const teal = Color(0xff08685d);
@@ -36,18 +37,31 @@ class BgrHome extends StatefulWidget {
 
 class _BgrHomeState extends State<BgrHome> {
   final api = BgrApi();
-  final server = TextEditingController();
-  final username = TextEditingController();
+  final server = TextEditingController(text: defaultServer);
+  final username = TextEditingController(text: 'admin');
   final password = TextEditingController();
   final description = TextEditingController();
   final amount = TextEditingController();
   final period = TextEditingController(text: '2');
   final form = GlobalKey<FormState>();
   String? admin, error, notice, pendingId, pendingFields;
-  bool busy = false, donor = false, obscure = true;
+  bool busy = false, donor = false, obscure = true, showServer = false;
   String type = 'kredit', status = 'lunas';
   DateTime date = DateTime.now();
   int? saldo, wave;
+
+  @override
+  void initState() {
+    super.initState();
+    resumeSession();
+  }
+
+  Future<void> resumeSession() => perform(() async {
+    final name = await api.resume();
+    if (name == null || !mounted) return;
+    setState(() => admin = name);
+    await refresh();
+  });
 
   @override
   void dispose() {
@@ -88,11 +102,12 @@ class _BgrHomeState extends State<BgrHome> {
       await work();
     } on BgrError catch (err) {
       if (!mounted) return;
+      if (admin != null && [401, 403].contains(err.status)) {
+        await api.forgetSession();
+      }
+      if (!mounted) return;
       setState(() {
-        if (admin != null && [401, 403].contains(err.status)) {
-          admin = null;
-          api.clear();
-        }
+        if ([401, 403].contains(err.status)) admin = null;
         error = err.message;
       });
     } catch (_) {
@@ -141,7 +156,7 @@ class _BgrHomeState extends State<BgrHome> {
         'donatur': description.text.trim()
       else
         'keterangan': description.text.trim(),
-      'nominal': int.parse(amount.text.trim()),
+      'nominal': int.parse(amount.text.replaceAll('.', '')),
       if (donor)
         'periode': int.parse(period.text.trim())
       else ...{
@@ -183,14 +198,16 @@ class _BgrHomeState extends State<BgrHome> {
         style: Theme.of(context).textTheme.titleLarge,
       ),
       gap(),
-      TextFormField(
-        controller: server,
-        enabled: !busy,
-        keyboardType: TextInputType.url,
-        decoration: field('Alamat server', Icons.language),
-        validator: requiredField,
-      ),
-      gap(),
+      if (showServer) ...[
+        TextFormField(
+          controller: server,
+          enabled: !busy,
+          keyboardType: TextInputType.url,
+          decoration: field('Alamat server', Icons.language),
+          validator: requiredField,
+        ),
+        gap(),
+      ],
       TextFormField(
         controller: username,
         enabled: !busy,
@@ -224,6 +241,17 @@ class _BgrHomeState extends State<BgrHome> {
         icon: const Icon(Icons.login),
         label: const Text('Masuk'),
       ),
+      TextButton(
+        onPressed: busy ? null : () => setState(() => showServer = !showServer),
+        child: Text(
+          showServer ? 'Sembunyikan alamat server' : 'Ubah alamat server',
+        ),
+      ),
+      if (error != null)
+        TextButton(
+          onPressed: busy ? null : resumeSession,
+          child: const Text('Coba sesi tersimpan'),
+        ),
     ],
   );
 
@@ -330,6 +358,9 @@ class _BgrHomeState extends State<BgrHome> {
       gap(),
       TextFormField(
         controller: amount,
+        inputFormatters: [
+          RupiahInputFormatter(allowNegative: !donor && type == 'kredit'),
+        ],
         enabled: !busy,
         keyboardType: TextInputType.number,
         decoration: field('Nominal (Rp)', Icons.payments_outlined).copyWith(
@@ -345,7 +376,7 @@ class _BgrHomeState extends State<BgrHome> {
               : null,
         ),
         validator: (value) {
-          final text = value?.trim() ?? '';
+          final text = (value ?? '').replaceAll('.', '');
           final pattern = !donor && type == 'kredit'
               ? r'^-?[1-9][0-9]{0,11}$'
               : r'^[1-9][0-9]{0,11}$';

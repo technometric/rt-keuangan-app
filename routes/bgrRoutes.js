@@ -14,6 +14,14 @@ const router = express.Router();
 const admin = pageRole('admin');
 const mobilePath = '/api/bgr-mobile';
 const mobileAdmin = requireRole('admin');
+const mobileSessionDuration = 30 * 24 * 60 * 60 * 1000;
+const mobileSessionRefresh = 24 * 60 * 60 * 1000;
+
+function refreshMobileSession(req) {
+  req.session.cookie.maxAge = mobileSessionDuration;
+  req.session.bgrSessionRefreshedAt = Date.now();
+}
+
 router.use(mobilePath, (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -204,7 +212,10 @@ router.post([loginPath, mobilePath + '/login'], asyncRoute(async (req, res) => {
   if (publicWarga) req.session.publicWarga = publicWarga;
   req.session.user = { id: user._id, nama: user.nama, role: user.role, area: user.area };
   const mobile = req.path.startsWith(mobilePath);
-  if (mobile) req.session.bgrToken = randomBytes(32).toString('hex');
+  if (mobile) {
+    req.session.bgrToken = randomBytes(32).toString('hex');
+    refreshMobileSession(req);
+  }
   await new Promise((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()));
   if (mobile) return res.json({ nama: user.nama, csrfToken: req.session.bgrToken });
   return res.redirect(303, adminPath);
@@ -426,6 +437,21 @@ function mobileCreate(Model, auditModule, validate, nameField) {
     });
   });
 }
+
+router.get(mobilePath + '/sesi', mobileAdmin, asyncRoute(async (req, res) => {
+  if (!req.session.bgrToken) return res.status(401).json({ message: 'Sesi BGR berakhir.' });
+  const user = await User.findOne({ _id: req.session.user.id, role: 'admin', aktif: true }).select('nama').lean();
+  if (!user) {
+    await new Promise((resolve, reject) => req.session.destroy(err => err ? reject(err) : resolve()));
+    return res.status(401).json({ message: 'Sesi BGR berakhir.' });
+  }
+
+  if (!req.session.bgrSessionRefreshedAt ||
+      Date.now() - req.session.bgrSessionRefreshedAt >= mobileSessionRefresh) {
+    refreshMobileSession(req);
+  }
+  return res.json({ nama: user.nama, csrfToken: req.session.bgrToken });
+}));
 
 router.get(mobilePath + '/ringkasan', mobileAdmin, asyncRoute(async (req, res) => {
   const { rows, totals } = await buildKasBgr();
