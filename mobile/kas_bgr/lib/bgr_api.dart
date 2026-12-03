@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 const defaultServer = String.fromEnvironment(
   'BGR_SERVER_URL',
-  defaultValue: 'http://iwk.gerdik.my.id',
+  defaultValue: 'https://iwk.gardik.my.id',
 );
 
 class BgrError implements Exception {
