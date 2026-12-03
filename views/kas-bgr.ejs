@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Kas Pembangunan BGR</title>
-  <link rel="stylesheet" href="/css/style.css?v=<%= assetVersion %>">
+  <link rel="stylesheet" href="/css/style.css?v=<%= assetVersion %>-bgr-1">
 </head>
 <body class="<%= isAdmin ? '' : 'public-body clean-public' %>">
   <% if (isAdmin) { %><%- include('partials_nav') %><% } %>
@@ -17,6 +17,13 @@
 
     <% if (!isAdmin) { %>
       <img src="/images/bale-gotong-royong.jpg" alt="Tampak depan Bale Gotong Royong RT 02 RW 27 dengan warga berkumpul" width="1600" height="900" style="display:block;width:100%;height:auto;border-radius:22px">
+      <ul class="bgr-functions" role="list" aria-label="Fungsi Bale Gotong Royong">
+        <li><span aria-hidden="true">✓</span> Tempat silaturahim dan rapat pengurus RT/PKK</li>
+        <li><span aria-hidden="true">✓</span> Tempat silaturahim dan arisan warga</li>
+        <li><span aria-hidden="true">✓</span> Tempat silaturahim dan pertemuan Paguyuban Konali</li>
+        <li><span aria-hidden="true">✓</span> Tempat istirahat warga saat latihan bola voli</li>
+        <li><span aria-hidden="true">✓</span> Sarana panggung hiburan tujuh belasan untuk HUT RI</li>
+      </ul>
     <% } %>
 
     <% if (isAdmin) { %>
