@@ -86,6 +86,11 @@ async function buildKasBgr() {
     const group = byName.get(namaTagihan(row).toLowerCase());
     if (group?.nama && group.dibayar > 0) {
       row.labelTagihan = row.keterangan.replace(/^Sisa Uang /i, '') + ' (tagihan awal)';
+      // A shared payment cannot be allocated to individual material invoices.
+      if (group.awal === row.nominal) {
+        row.labelTagihan = row.keterangan.replace(/^Sisa Uang /i, '');
+        row.sisaTagihan = group.sisa;
+      }
       row.statusTagihan = group.sisa === 0 ? 'Lunas' : 'Dicicil';
     }
   }
@@ -171,8 +176,9 @@ router.get('/umum/kas-bgr/unduh/:tabel.pdf', asyncRoute(async (req, res) => {
       { label: 'Debet', width: 109, align: 'right' }, { label: 'Saldo RAB', width: 111, align: 'right' }
     ],
     rows: rows.map((row, i) => [
-      String(i + 1), row.labelTagihan || row.keterangan, tanggalPdf.format(row.tanggal),
-      row.tipe === 'kredit' ? money(row.nominal) : '-',
+      String(i + 1), row.sisaTagihan == null ? row.labelTagihan || row.keterangan
+        : 'Sisa utang ' + row.labelTagihan + ' ' + money(row.sisaTagihan), tanggalPdf.format(row.tanggal),
+      row.sisaTagihan != null ? 'Tagihan awal\n' + money(row.nominal) : row.tipe === 'kredit' ? money(row.nominal) : '-',
       row.tipe === 'kredit' ? row.statusTagihan || (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') : '-',
       row.tipe === 'debet' ? money(row.nominal) : '-', money(row.saldo)
     ]),

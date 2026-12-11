@@ -49,7 +49,8 @@ test('Kas BGR memisahkan RAB, cicilan dan sisa utang', async t => {
   assert.deepEqual(web.data.totals, { debet: 17030000, kredit: 21180500, lunas: 15468000,
     saldoKas: 1562000, belumLunas: 5712500, kekurangan: 4150500 });
   assert.match(web.html, /Rincian sisa utang/);
-  assert.ok(web.html.includes("Pa Upit (tagihan awal)"));
+  assert.match(web.html, /Sisa utang Pa Upit Rp\s*1\.500\.000/);
+  assert.doesNotMatch(web.html, /Sisa utang Bon tgl/);
   assert.match((await call('/admin/kas-bgr')).html, /Jumlah pembayaran/);
   const edit = await call('/admin/kas-bgr/:id/edit', { ...rows[0], tanggal: '2026-12-31',
     nominal: '1500000', tagihan: 'Pa Upit' }, { id });
@@ -58,7 +59,9 @@ test('Kas BGR memisahkan RAB, cicilan dan sisa utang', async t => {
   const payment = { pembayaran: 'ya', tagihan: 'Pa Upit', keterangan: 'Cicilan rangka' };
   assert.equal((await call('/admin/kas-bgr', { ...payment, nominal: '1500001' })).code, 422);
   assert.equal((await call('/admin/kas-bgr', { ...payment, nominal: '500000' })).code, 303);
-  const { totals, tagihan } = (await call('/umum/kas-bgr')).data;
+  const updated = await call('/umum/kas-bgr');
+  assert.match(updated.html, /Sisa utang Pa Upit Rp\s*1\.000\.000/);
+  const { totals, tagihan } = updated.data;
   assert.equal(tagihan[0].sisa, 1000000);
   assert.equal(tagihan[1].sisa, 4212500);
   assert.equal(totals.saldoKas, 1062000);

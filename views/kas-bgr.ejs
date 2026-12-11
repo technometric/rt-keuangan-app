@@ -210,9 +210,16 @@
               <% rows.forEach((row, index) => { %>
                 <tr>
                   <td><%= index + 1 %></td>
-                  <td style="white-space:normal;min-width:12rem;overflow-wrap:anywhere"><%= row.labelTagihan || row.keterangan %></td>
+                  <td style="white-space:normal;min-width:12rem;overflow-wrap:anywhere">
+                    <% if (row.sisaTagihan != null) { %>
+                      <strong>Sisa utang <%= row.labelTagihan %> <%= formatRupiah(row.sisaTagihan) %></strong>
+                    <% } else { %><%= row.labelTagihan || row.keterangan %><% } %>
+                  </td>
                   <td><%= formatTanggal(row.tanggal) %></td>
-                  <td><%= row.tipe === 'kredit' ? formatRupiah(row.nominal) : '—' %></td>
+                  <td>
+                    <% if (row.sisaTagihan != null) { %><small>Tagihan awal</small><br> <% } %>
+                    <%= row.tipe === 'kredit' ? formatRupiah(row.nominal) : '—' %>
+                  </td>
                   <td>
                     <% if (row.tipe === 'kredit') { %>
                       <span class="badge <%= row.status === 'lunas' || row.statusTagihan === 'Lunas' ? 'green' : 'orange' %>"><%= row.statusTagihan || (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') %></span>
