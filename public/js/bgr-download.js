@@ -1,6 +1,7 @@
 (() => {
   const layouts = {
-    kas: { widths: [60, 340, 150, 165, 165, 165, 175], right: [3, 5, 6], filename: 'transaksi-kas-bgr' },
+    kas: { widths: [60, 380, 160, 180, 180, 190], right: [3, 4, 5], filename: 'buku-kas-bgr' },
+    rab: { widths: [330, 220, 220, 220], right: [1, 2, 3], filename: 'rab-bgr' },
     donatur: { widths: [65, 485, 115, 180], right: [3], filename: 'donatur-bgr' }
   };
   const margin = 24;
@@ -36,19 +37,13 @@
       const lines = cells.map((cell, i) => wrap(ctx, cell, layout.widths[i] - 24));
       return { lines, type, height: Math.max(36, 14 + 20 * Math.max(...lines.map(line => line.length))) };
     };
-    const cells = row => Array.from(row.cells, cell => cell.textContent.replace(/\s+/g, ' ').trim());
+    const cells = row => Array.from(row.cells).slice(0, layout.widths.length).map(cell => cell.textContent.replace(/\s+/g, ' ').trim());
     const header = measure(cells(table.tHead.rows[0]), 'header');
     const rows = Array.from(table.tBodies[0].rows, row => measure(cells(row), ''));
     if (table.tFoot) {
-      const [label, ...values] = cells(table.tFoot.rows[0]);
-      rows.push(measure(['', label, '', ...values], 'total'));
-    }
-    const utang = document.getElementById("bgr-utang");
-    if (layout === layouts.kas && utang) {
-      for (const row of utang.rows) {
-        const [nama, awal, dibayar, sisa] = cells(row);
-        rows.push(measure(["", nama, "", awal, "", dibayar, sisa], row.parentElement === utang.tBodies[0] ? "" : "total"));
-      }
+      const values = cells(table.tFoot.rows[0]);
+      const total = layout === layouts.kas ? ['', values[0], '', ...values.slice(1, 4)] : values;
+      rows.push(measure(total, 'total'));
     }
     const pages = [{ rows: [header], height: top + header.height + margin }];
     for (const row of rows) {

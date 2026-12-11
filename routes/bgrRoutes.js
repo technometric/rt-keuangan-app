@@ -64,49 +64,36 @@ async function buildKasBgr() {
   const byKas = new Map(additions.map(entry => [String(entry._id), entry]));
   const totals = { debet: 0, kredit: 0, lunas: 0 };
   let updatedAt;
-  let saldo = 0;
+  const bukuKas = [];
   for (const row of rows) {
     const adjustment = byKas.get(String(row._id));
     if (row.tipe === 'debet' && adjustment) row.nominal += adjustment.nominal;
     if (adjustment && (!updatedAt || adjustment.updatedAt > updatedAt)) updatedAt = adjustment.updatedAt;
-    const debet = row.tipe === 'debet' ? row.nominal : 0;
-    const kredit = row.tipe === 'kredit' ? Math.max(0, row.nominal) : 0;
-    totals.debet += debet;
-    totals.kredit += kredit;
-    if (row.tipe === 'kredit' && row.status === 'lunas') totals.lunas += Math.abs(row.nominal);
-    saldo += debet - kredit;
-    row.saldo = saldo;
+    if (row.tipe === 'debet' || row.status === 'lunas') {
+      const masuk = row.tipe === 'debet' ? row.nominal : 0;
+      const keluar = row.tipe === 'kredit' ? Math.abs(row.nominal) : 0;
+      totals.debet += masuk;
+      totals.lunas += keluar;
+      bukuKas.push({ ...row, masuk, keluar, saldo: totals.debet - totals.lunas });
+    }
     if (!updatedAt || row.updatedAt > updatedAt) updatedAt = row.updatedAt;
   }
   totals.saldoKas = totals.debet - totals.lunas;
   const tagihan = rekapTagihan(rows);
-  const byName = new Map(tagihan.map(group => [group.nama.toLowerCase(), group]));
-  for (const row of rows) {
-    if (row.tipe !== 'kredit' || row.nominal <= 0 || row.status !== 'belum_lunas') continue;
-    const group = byName.get(namaTagihan(row).toLowerCase());
-    if (group?.nama && group.dibayar > 0) {
-      row.labelTagihan = row.keterangan.replace(/^Sisa Uang /i, '') + ' (tagihan awal)';
-      // A shared payment cannot be allocated to individual material invoices.
-      if (group.awal === row.nominal) {
-        row.labelTagihan = row.keterangan.replace(/^Sisa Uang /i, '');
-        row.sisaTagihan = group.sisa;
-      }
-      row.statusTagihan = group.sisa === 0 ? 'Lunas' : 'Dicicil';
-    }
-  }
+  totals.kredit = tagihan.reduce((sum, group) => sum + group.awal, 0);
   totals.belumLunas = tagihan.reduce((sum, group) => sum + group.sisa, 0);
   totals.kekurangan = Math.max(0, totals.kredit - totals.debet);
 
-  return { rows, totals, updatedAt, tagihan };
+  return { rows, bukuKas, totals, updatedAt, tagihan };
 }
 
 async function renderBgr(req, res, { isAdmin = false, form, editId, error, importError, importResult, donaturNotice } = {}) {
-  const [{ rows, totals, updatedAt, tagihan }, donors] = await Promise.all([buildKasBgr(), listDonatur()]);
+  const [{ rows, bukuKas, totals, updatedAt, tagihan }, donors] = await Promise.all([buildKasBgr(), listDonatur()]);
   if (isAdmin && !req.session.bgrToken) {
     req.session.bgrToken = randomBytes(32).toString('hex');
   }
   res.render('kas-bgr', {
-    isAdmin, user: isAdmin ? req.session.user : null, rows, totals, updatedAt, tagihan, form,
+    isAdmin, user: isAdmin ? req.session.user : null, rows, bukuKas, totals, updatedAt, tagihan, form,
     editId, error, importError, importResult, donors, donaturNotice, csrfToken: req.session.bgrToken,
     formatRupiah: amount => rupiah.format(amount),
     formatTanggal: date => tanggalWib.format(date)
@@ -164,30 +151,28 @@ router.get('/umum/kas-bgr/unduh/:tabel.pdf', asyncRoute(async (req, res) => {
       rows: donors.map((row, i) => [String(i + 1), row.donatur, String(row.periode), money(row.nominal)])
     });
   }
-  if (req.params.tabel !== 'kas') return res.sendStatus(404);
-
-  const { rows, totals, tagihan } = await buildKasBgr();
+  if (!['rab', 'kas'].includes(req.params.tabel)) return res.sendStatus(404);
+  const { bukuKas, totals, tagihan } = await buildKasBgr();
+  const amount = (label, width) => ({ label, width, align: 'right' });
+  if (req.params.tabel === 'rab') {
+    return writeBgrTablePdf(res, {
+      title: 'RAB dan Utang BGR', filename: 'rab-bgr',
+      columns: [{ label: 'Pekerjaan', width: 184 }, amount('Total biaya', 115), amount('Dibayar', 115), amount('Sisa utang', 115)],
+      rows: tagihan.map(g => [g.nama, money(g.awal), money(g.dibayar), money(g.sisa)]),
+      total: ['Total', money(totals.kredit), money(totals.lunas), money(totals.belumLunas)]
+    });
+  }
   return writeBgrTablePdf(res, {
-    title: 'Transaksi Kas Pembangunan BGR',
-    filename: 'transaksi-kas-bgr',
+    title: 'Buku Kas BGR', filename: 'buku-kas-bgr',
     columns: [
-      { label: 'No', width: 37 }, { label: 'Nama', width: 236 }, { label: 'Tanggal', width: 91 },
-      { label: 'Kredit', width: 100, align: 'right' }, { label: 'Status Kredit', width: 94 },
-      { label: 'Debet', width: 109, align: 'right' }, { label: 'Saldo RAB', width: 111, align: 'right' }
+      { label: 'No', width: 37 }, { label: 'Transaksi', width: 250 }, { label: 'Tanggal', width: 101 },
+      amount('Masuk', 125), amount('Keluar', 125), amount('Saldo kas', 140)
     ],
-    rows: rows.map((row, i) => [
-      String(i + 1), row.sisaTagihan == null ? row.labelTagihan || row.keterangan
-        : 'Sisa utang ' + row.labelTagihan + ' ' + money(row.sisaTagihan), tanggalPdf.format(row.tanggal),
-      row.sisaTagihan != null ? 'Tagihan awal\n' + money(row.nominal) : row.tipe === 'kredit' ? money(row.nominal) : '-',
-      row.tipe === 'kredit' ? row.statusTagihan || (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') : '-',
-      row.tipe === 'debet' ? money(row.nominal) : '-', money(row.saldo)
+    rows: bukuKas.map((row, i) => [
+      String(i + 1), row.keterangan, tanggalPdf.format(row.tanggal),
+      row.masuk ? money(row.masuk) : '-', row.keluar ? money(row.keluar) : '-', money(row.saldo)
     ]),
-    summary: tagihan.length ? [
-      ['', 'Tagihan', '', 'Biaya awal', '', 'Dibayar', 'Sisa utang'],
-      ...tagihan.map(g => ['', g.nama || 'Tanpa kelompok', '', money(g.awal), '', money(g.dibayar), money(g.sisa)]),
-      ['', 'Total sisa utang', '', '', '', '', money(totals.belumLunas)]
-    ] : [],
-    total: ['', 'Total', '', money(totals.kredit), money(totals.lunas) + ' lunas', money(totals.debet), money(totals.debet - totals.kredit)]
+    total: ['', 'Total', '', money(totals.debet), money(totals.lunas), money(totals.saldoKas)]
   });
 }));
 
@@ -260,6 +245,10 @@ router.get(adminPath + '/:id/edit', admin, asyncRoute(async (req, res) => {
   const form = /^[a-f0-9]{24}$/i.test(id) && await TransaksiBgr.findById(id).lean();
   if (!form) return res.sendStatus(404);
   form.tagihan = namaTagihan(form);
+  if (form.nominal < 0 && form.status === 'lunas') {
+    form.pembayaran = true;
+    form.nominal = Math.abs(form.nominal);
+  }
   form.tanggal = form.tanggal.toISOString().slice(0, 10);
   const linkedDonations = Boolean(await DonaturBgr.exists({ kas_gelombang: id }));
   return renderBgr(req, res, { isAdmin: true, form: { ...form, linkedDonations }, editId: id });
@@ -274,14 +263,17 @@ router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, 
     form[name] = typeof req.body[name] === 'string' ? req.body[name].trim() : '';
   }
 
-  form.tagihan = req.body.tagihan;
-  if (!editId && req.body.pembayaran === 'ya') {
-    form.pembayaran = true;
+  form.tagihan = typeof req.body.tagihan === 'string' ? req.body.tagihan.trim() : '';
+  form.pembayaran = req.body.pembayaran === 'ya';
+  if (form.pembayaran) {
     form.tipe = 'kredit';
     form.status = 'lunas';
-    if (/^[0-9]+$/.test(form.nominal)) form.nominal = '-' + form.nominal;
   }
   const { data, error } = validateTransaction(form);
+  if (data && data.nominal < 0) {
+    return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
+      error: 'Masukkan nominal positif. Untuk cicilan, gunakan tombol Bayar di tabel RAB.' });
+  }
   if (editId) form.linkedDonations = Boolean(await DonaturBgr.exists({ kas_gelombang: editId }));
   if (data && form.linkedDonations && (data.tipe !== 'debet' || !/^Donasi Gelombang 2$/i.test(data.keterangan))) {
     return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
@@ -289,51 +281,37 @@ router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, 
   }
   if (error) return renderBgr(req, res.status(422), { isAdmin: true, form, editId, error });
 
+  const original = editId ? await TransaksiBgr.findById(editId).lean() : null;
+  if (editId && !original) return res.sendStatus(404);
+  const reject = message => renderBgr(req, res.status(422), { isAdmin: true, form, editId, error: message });
+  if (original && form.pembayaran !== (original.nominal < 0 && original.status === 'lunas')) {
+    return reject('Jenis pembayaran tidak sesuai dengan transaksi awal.');
+  }
   if (form.pembayaran) {
-    const group = (await buildKasBgr()).tagihan.find(g => g.nama === data.tagihan);
-    if (!group || -data.nominal > group.sisa) {
-      return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
-        error: 'Periksa kelompok tagihan dan pastikan pembayaran tidak melebihi sisa utang.' });
+    const group = (await buildKasBgr()).tagihan.find(g => g.nama.toLowerCase() === data.tagihan.toLowerCase());
+    if (!group || (original && namaTagihan(original).toLowerCase() !== group.nama.toLowerCase()) ||
+        data.nominal > group.sisa + (original ? Math.abs(original.nominal) : 0)) {
+      return reject('Periksa kelompok tagihan dan pastikan pembayaran tidak melebihi sisa utang.');
+    }
+    // Simpan satu transaksi dengan format yang juga dibaca aplikasi Android.
+    data.tagihan = group.nama;
+    data.nominal = -data.nominal;
+  } else if (original?.status === 'belum_lunas' && original.nominal > 0 &&
+      (original.nominal !== data.nominal || data.status !== original.status || namaTagihan(original) !== data.tagihan)) {
+    const group = (await buildKasBgr()).tagihan.find(g => g.nama.toLowerCase() === namaTagihan(original).toLowerCase());
+    if (group?.dibayar && req.body.koreksiAwal !== 'ya') {
+      form.konfirmasiAwal = true;
+      return reject('Cicilan sudah dihitung. Sisa kelompok ' + rupiah.format(group.sisa) +
+        '. Untuk mencatat pembayaran, gunakan tombol Bayar di tabel RAB.');
     }
   }
-  let updateId = editId;
-  if (editId) {
-    const original = await TransaksiBgr.findById(editId).lean();
-    if (!original) return res.sendStatus(404);
-    if (original.tipe === 'kredit' && original.nominal > 0 && original.status === 'belum_lunas' &&
-        data.nominal > 0 && req.body.koreksiAwal !== 'ya' &&
-        (original.nominal !== data.nominal || data.status !== original.status || namaTagihan(original) !== data.tagihan)) {
-      const group = (await buildKasBgr()).tagihan.find(g => g.nama.toLowerCase() === namaTagihan(original).toLowerCase());
-      if (group?.dibayar) {
-        form.konfirmasiAwal = true;
-        return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
-          error: 'Cicilan sudah dihitung. Tagihan awal baris ini ' + rupiah.format(original.nominal) +
-            '. Sisa kelompok ' + rupiah.format(group.sisa) + '. Jangan mengganti biaya awal dengan sisa utang.' });
-      }
-    }
-    if (original.tipe === 'kredit' && original.nominal > 0 && data.nominal < 0) {
-      if (req.body.aksi === 'cicilan' && original.status === 'belum_lunas') {
-        updateId = null;
-        data.status = 'lunas';
-        data.tagihan = namaTagihan(original);
-      } else if (req.body.aksi !== 'koreksi') {
-        form.biayaAwal = original.nominal;
-        form.bisaCicil = original.status === 'belum_lunas';
-        return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
-          error: 'Kredit berubah dari positif ke negatif. Pilih cara menyimpan transaksi.' });
-      }
-    }
-  }
-
-  if (updateId && req.body.aksi === "cicilan") {
-    return renderBgr(req, res.status(409), { isAdmin: true, form, editId,
-      error: "Cicilan perlu nominal negatif dan biaya awal yang belum lunas. Periksa kembali transaksi." });
-  }
-  const row = updateId
+  if (data.status === 'belum_lunas' && !data.tagihan) data.tagihan = namaTagihan(data) === 'Tanpa kelompok'
+    ? data.keterangan.slice(0, 80) : namaTagihan(data);
+  const row = editId
     ? await TransaksiBgr.findByIdAndUpdate(editId, data, { new: true, runValidators: true })
     : await TransaksiBgr.create({ ...data, dibuat_oleh: req.session.user.id });
   if (!row) return res.sendStatus(404);
-  await tulisAudit(req, updateId ? 'UPDATE' : 'CREATE', 'Kas BGR', row.keterangan);
+  await tulisAudit(req, editId ? 'UPDATE' : 'CREATE', 'Kas BGR', row.keterangan);
   return res.redirect(303, adminPath);
 }));
 

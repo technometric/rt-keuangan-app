@@ -1,0 +1,60 @@
+<section class="public-panel" aria-labelledby="ringkasan-bgr">
+  <h2 id="ringkasan-bgr">Ringkasan kas BGR</h2>
+  <div class="public-grid">
+    <% for (const [label, value, danger] of [
+      ['Total RAB', totals.kredit], ['Total donasi', totals.debet], ['Pengeluaran aktual', totals.lunas],
+      ['Saldo kas tersedia', totals.saldoKas, totals.saldoKas < 0], ['Total utang', totals.belumLunas],
+      ['Kekurangan dana', totals.kekurangan, totals.kekurangan > 0]
+    ]) { %>
+      <div class="card"><h3><%= label %></h3>
+        <div class="money <%= danger ? 'danger-text' : '' %>"><%= formatRupiah(value) %></div>
+      </div>
+    <% } %>
+  </div>
+</section>
+
+<section class="public-panel" aria-labelledby="utang-bgr">
+  <h2 id="utang-bgr">RAB dan utang</h2>
+  <p class="sub">Total biaya mencakup DP, pembayaran berikutnya dan sisa utang.</p>
+  <% if (tagihan.length) { %>
+    <%- include('partials_unduh_bgr', { tableKind: 'rab' }) %>
+    <div class="public-table-scroll">
+      <table class="public-table">
+        <thead><tr><th>Pekerjaan</th><th>Total biaya</th><th>Dibayar</th><th>Sisa utang</th><% if (isAdmin) { %><th>Aksi</th><% } %></tr></thead>
+        <tbody>
+          <% for (const g of tagihan) { %>
+            <tr>
+              <td><%= g.nama %></td>
+              <td><%= formatRupiah(g.awal) %></td>
+              <td><%= formatRupiah(g.dibayar) %></td>
+              <td><strong><%= g.sisa === 0 ? 'Lunas' : formatRupiah(g.sisa) %></strong></td>
+              <% if (isAdmin) { %><td>
+                <% if (g.sisa > 0) { %>
+                  <a class="mini-btn" href="/admin/kas-bgr?bayar=<%= encodeURIComponent(g.nama) %>#form-kas-bgr" aria-label="Bayar <%= g.nama %>">Bayar</a>
+                <% } else if (g.sisa < 0) { %>Periksa pembayaran<% } %>
+              </td><% } %>
+            </tr>
+          <% } %>
+        </tbody>
+        <tfoot><tr><th>Total</th><td><%= formatRupiah(totals.kredit) %></td>
+          <td><%= formatRupiah(totals.lunas) %></td><td><strong><%= formatRupiah(totals.belumLunas) %></strong></td>
+          <% if (isAdmin) { %><td></td><% } %>
+        </tr></tfoot>
+      </table>
+    </div>
+  <% } else { %><p>Belum ada biaya.</p><% } %>
+  <% const bon = rows.filter(row => row.status === 'belum_lunas'); if (bon.length) { %>
+    <details style="margin-top:1rem">
+      <summary>Rincian bon dan tagihan awal (<%= bon.length %>)</summary>
+      <p class="sub">Nilai saat dicatat, sebelum dikurangi cicilan. Sisa terkini ada di tabel RAB.</p>
+      <div class="public-table-scroll"><table class="public-table">
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Nominal awal</th><% if (isAdmin) { %><th>Aksi</th><% } %></tr></thead>
+        <tbody><% for (const row of bon) { %><tr>
+          <td><%= formatTanggal(row.tanggal) %></td><td style="white-space:normal"><%= row.keterangan %></td>
+          <td><%= formatRupiah(row.nominal) %></td>
+          <% if (isAdmin) { %><td><%- include('partials_aksi_bgr', { rowPath: '/admin/kas-bgr/' + row._id, editAnchor: '#form-kas-bgr', rowName: row.keterangan }) %></td><% } %>
+        </tr><% } %></tbody>
+      </table></div>
+    </details>
+  <% } %>
+</section>

@@ -26,6 +26,7 @@
       </ul>
     <% } %>
 
+    <%- include('partials_laporan_bgr') %>
     <% if (isAdmin) { %>
       <section class="panel" id="form-kas-bgr">
         <h2><%= form?.pembayaran ? 'Catat pembayaran' : editId ? 'Edit Transaksi BGR' : 'Input Transaksi BGR' %></h2>
@@ -34,7 +35,10 @@
           <input type="hidden" name="csrfToken" value="<%= csrfToken %>">
           <% if (form?.pembayaran) { %>
             <input type="hidden" name="pembayaran" value="ya">
-            <p>Masukkan jumlah yang dibayar. Sistem menyimpannya sebagai kredit minus berstatus Lunas.</p>
+            <% const group = tagihan.find(g => g.nama.toLowerCase() === form.tagihan?.toLowerCase()); %>
+            <p><strong><%= form.tagihan %></strong> · Sisa utang <%= group ? formatRupiah(group.sisa) : 'tidak ditemukan' %></p>
+            <p class="sub">Pembayaran otomatis masuk ke buku kas dan mengurangi utang.</p>
+            <input type="hidden" name="tagihan" value="<%= form.tagihan %>">
           <% } %>
           <label>Nama transaksi
             <input class="input" name="keterangan" required maxlength="255" value="<%= form?.keterangan %>">
@@ -43,60 +47,45 @@
             <label>Tanggal
               <input class="input" name="tanggal" type="date" required value="<%= form?.tanggal %>">
             </label>
-            <label>Jenis transaksi
-              <select class="select" name="tipe" id="bgr-tipe" <%= form?.pembayaran ? "disabled" : "" %>>
-                <option value="debet" <%= form?.tipe === 'debet' ? 'selected' : '' %>>Debet / Dana masuk</option>
-                <option value="kredit" <%= form?.tipe === 'kredit' ? 'selected' : '' %>>Kredit / Biaya</option>
+            <% if (!form?.pembayaran) { %><label>Jenis transaksi
+              <select class="select" name="tipe" id="bgr-tipe">
+                <option value="debet" <%= form?.tipe === 'debet' ? 'selected' : '' %>>Dana masuk</option>
+                <option value="kredit" <%= form?.tipe === 'kredit' ? 'selected' : '' %>>Biaya pembangunan</option>
               </select>
-            </label>
+            </label><% } %>
             <div>
               <label for="bgr-nominal"><%= form?.pembayaran ? 'Jumlah pembayaran' : editId && form?.tipe === 'kredit' && form?.nominal > 0 && form.status === 'belum_lunas' ? 'Tagihan awal' : 'Nominal' %> (Rp)</label>
-              <input class="input" type="text" name="nominal" id="bgr-nominal" inputmode="<%= form?.tipe === 'kredit' ? 'text' : 'numeric' %>" pattern="<%= form?.tipe === 'kredit' ? '-?' : '' %>[1-9][0-9]{0,11}" maxlength="13" required value="<%= form?.nominal %>">
+              <input class="input" type="text" name="nominal" id="bgr-nominal" inputmode="numeric" pattern="[1-9][0-9]{0,11}" maxlength="12" required value="<%= form?.nominal %>">
               <% if (form?.linkedDonations) { %><small>Nominal dasar sebelum tambahan donasi Periode 2.</small><% } %>
-              <small id="bgr-hint">Untuk cicilan, biarkan biaya awal tetap utuh. Catat pembayaran sebagai kredit minus berstatus Lunas.</small>
-              <button class="mini-btn" type="button" id="bgr-toggle-minus" <%= form?.tipe === 'kredit' ? '' : 'hidden' %>>Ubah tanda (+/−)</button>
             </div>
           </div>
+          <% if (!form?.pembayaran) { %>
           <div class="row">
             <label id="bgr-group">Kelompok tagihan
-              <input class="input" name="tagihan" maxlength="80" list="bgr-groups" placeholder="Misalnya Material atau Pa Upit" value="<%= form?.tagihan %>" <%= form?.pembayaran ? 'readonly' : '' %>>
+              <input class="input" name="tagihan" maxlength="80" list="bgr-groups" placeholder="Misalnya Material atau Pa Upit" value="<%= form?.tagihan %>">
               <datalist id="bgr-groups">
                 <% tagihan.forEach(g => { %><option value="<%= g.nama %>"></option><% }) %>
               </datalist>
-              <small>Gunakan nama yang sama untuk bon dan cicilannya.</small>
+              <small>Untuk mencicil tagihan yang sudah ada, klik Bayar di tabel RAB.</small>
             </label>
-            <label id="bgr-status">Status kredit
-              <select class="select" name="status" <%= form?.pembayaran ? "disabled" : "" %>>
-                <option value="belum_lunas" <%= form?.status === 'belum_lunas' ? 'selected' : '' %>>Belum lunas</option>
-                <option value="lunas" <%= form?.status === 'lunas' ? 'selected' : '' %>>Lunas</option>
+            <label id="bgr-status">Pencatatan
+              <select class="select" name="status">
+                <option value="belum_lunas" <%= form?.status === 'belum_lunas' ? 'selected' : '' %>>Tagihan baru · belum dibayar</option>
+                <option value="lunas" <%= form?.status === 'lunas' ? 'selected' : '' %>>Biaya langsung lunas</option>
               </select>
             </label>
           </div>
+          <% } %>
           <% if (form?.konfirmasiAwal) { %>
             <label><input type="checkbox" name="koreksiAwal" value="ya" required> Saya ingin mengoreksi tagihan awal.</label>
           <% } %>
-          <% if (form?.biayaAwal) { %>
-            <p>Jika transaksi lama diganti, total pengeluaran turun <%= formatRupiah(form.biayaAwal) %>.</p>
-            <% if (form.bisaCicil) { %>
-              <p>Untuk membayar bon, periksa nama, tanggal, dan nominal cicilan. Cicilan disimpan sebagai transaksi baru berstatus Lunas. Biaya awal tetap utuh.</p>
-            <% } else { %>
-              <p>Biaya awal sudah lunas. Ganti transaksi hanya jika tanda nominal sebelumnya salah.</p>
-            <% } %>
-          <% } %>
           <div class="actions">
-            <% if (form?.biayaAwal) { %>
-              <% if (form.bisaCicil) { %>
-                <button class="btn" type="submit" name="aksi" value="cicilan">Simpan cicilan terpisah</button>
-              <% } %>
-              <button class="btn muted" type="submit" name="aksi" value="koreksi">Ganti transaksi lama</button>
-            <% } else { %>
-              <button class="btn" type="submit">Simpan transaksi</button>
-            <% } %>
+            <button class="btn" type="submit"><%= form?.pembayaran ? 'Simpan pembayaran' : 'Simpan transaksi' %></button>
             <% if (editId || form?.pembayaran) { %><a class="btn muted" href="/admin/kas-bgr">Batal</a><% } %>
           </div>
         </form>
       </section>
-      <% if (!editId) { %>
+      <% if (!editId && !form?.pembayaran) { %>
         <section class="panel" id="impor-bgr">
           <h2>Impor Transaksi dari JSON</h2>
           <% if (importError) { %><p class="danger-text" role="alert"><%= importError %></p><% } %>
@@ -114,84 +103,30 @@
         </section>
       <% } %>
       <script>
+        const transactionForm = document.querySelector('#form-kas-bgr form');
+        const saveButton = transactionForm.querySelector('button[type=submit]');
+        transactionForm.addEventListener('submit', () => { saveButton.disabled = true; });
+        window.addEventListener('pageshow', () => { saveButton.disabled = false; });
         const tipe = document.getElementById('bgr-tipe');
-        const nominal = document.getElementById('bgr-nominal');
-        const toggleMinus = document.getElementById('bgr-toggle-minus');
-        const statusField = document.getElementById('bgr-status');
-        function syncStatus() {
-          const isKredit = tipe.value === 'kredit';
-          statusField.hidden = !isKredit;
-          const pembayaran = tipe.disabled;
-          document.getElementById('bgr-group').hidden = !isKredit;
-          statusField.querySelector('select').disabled = !isKredit || pembayaran;
-          toggleMinus.hidden = !isKredit || pembayaran;
-          document.getElementById('bgr-hint').hidden = !isKredit || pembayaran;
-          nominal.inputMode = isKredit ? 'text' : 'numeric';
-          nominal.pattern = (isKredit ? '-?' : '') + '[1-9][0-9]{0,11}';
+        if (tipe) {
+          function syncStatus() {
+            for (const id of ['bgr-status', 'bgr-group']) {
+              const field = document.getElementById(id);
+              field.hidden = tipe.value !== 'kredit';
+              field.querySelector('input,select').disabled = field.hidden;
+            }
+          }
+          tipe.addEventListener('change', syncStatus);
+          syncStatus();
         }
-        toggleMinus.addEventListener('click', () => {
-          nominal.value = nominal.value.startsWith('-') ? nominal.value.slice(1) : '-' + nominal.value;
-          nominal.focus();
-        });
-        tipe.addEventListener('change', syncStatus);
-        syncStatus();
       </script>
     <% } %>
 
-    <section class="public-panel" aria-labelledby="ringkasan-bgr">
-      <h2 id="ringkasan-bgr">Ringkasan kas BGR</h2>
-      <div class="public-grid">
-        <div class="card">
-          <h3>Saldo akhir donasi</h3>
-          <div class="money <%= totals.saldoKas < 0 ? 'danger-text' : '' %>"><%= formatRupiah(totals.saldoKas) %></div>
-        </div>
-        <div class="card">
-          <h3>Biaya belum lunas</h3>
-          <div class="money"><%= formatRupiah(totals.belumLunas) %></div>
-        </div>
-        <div class="card">
-          <h3>Kekurangan biaya BGR</h3>
-          <div class="money <%= totals.kekurangan > 0 ? 'danger-text' : '' %>"><%= formatRupiah(totals.kekurangan) %></div>
-        </div>
-      </div>
-    </section>
-
-    <% if (tagihan.length) { %>
-      <section class="public-panel" aria-labelledby="utang-bgr">
-        <h2 id="utang-bgr">Rincian sisa utang</h2>
-        <p class="sub">Tagihan awal dikurangi cicilan yang sudah dibayar. Biaya yang langsung lunas tidak masuk tabel ini.</p>
-        <div class="public-table-scroll">
-          <table class="public-table" id="bgr-utang">
-            <thead><tr><th>Tagihan</th><th>Tagihan awal</th><th>Dibayar</th><th>Sisa utang</th><% if (isAdmin) { %><th>Aksi</th><% } %></tr></thead>
-            <tbody>
-              <% tagihan.forEach(g => { %>
-                <tr>
-                  <td><%= g.nama || 'Tanpa kelompok' %></td>
-                  <td><%= formatRupiah(g.awal) %></td>
-                  <td><%= formatRupiah(g.dibayar) %></td>
-                  <td><strong><%= formatRupiah(g.sisa) %></strong></td>
-                  <% if (isAdmin) { %><td>
-                    <% if (g.sisa > 0) { %><a class="mini-btn" href="/admin/kas-bgr?bayar=<%= encodeURIComponent(g.nama) %>#form-kas-bgr">Catat pembayaran</a><% } %>
-                  </td><% } %>
-                </tr>
-              <% }) %>
-            </tbody>
-            <tfoot><tr><th>Total</th>
-              <td><%= formatRupiah(tagihan.reduce((sum,g) => sum + g.awal, 0)) %></td>
-              <td><%= formatRupiah(tagihan.reduce((sum,g) => sum + g.dibayar, 0)) %></td>
-              <td><strong><%= formatRupiah(totals.belumLunas) %></strong></td>
-              <% if (isAdmin) { %><td></td><% } %>
-            </tr></tfoot>
-          </table>
-        </div>
-      </section>
-    <% } %>
-
     <section class="public-panel" aria-labelledby="transaksi-bgr">
-      <h2 id="transaksi-bgr">Transaksi kas BGR</h2>
-      <% if (rows.length) { %>
-        <% if (!isAdmin) { %><%- include('partials_unduh_bgr', { tableKind: 'kas' }) %><% } %>
-        <p class="sub">Transaksi diurutkan dari tanggal terlama ke terbaru. Saldo berjalan bertambah dari debet dan berkurang dari kredit positif. Kredit minus yang berstatus Lunas tetap dihitung dalam total lunas.</p>
+      <h2 id="transaksi-bgr">Buku kas</h2>
+      <% if (bukuKas.length) { %>
+        <%- include('partials_unduh_bgr', { tableKind: 'kas' }) %>
+        <p class="sub">Saldo berjalan hanya mencakup dana yang diterima dan pembayaran yang sudah dilakukan.</p>
         <div class="public-table-scroll" tabindex="0" role="region" aria-labelledby="transaksi-bgr">
           <table class="public-table">
             <thead>
@@ -199,33 +134,22 @@
                 <th scope="col">No</th>
                 <th scope="col">Nama</th>
                 <th scope="col">Tanggal</th>
-                <th scope="col">Kredit</th>
-                <th scope="col">Status Kredit</th>
-                <th scope="col">Debet</th>
-                <th scope="col">Saldo RAB</th>
+                <th scope="col">Masuk</th>
+                <th scope="col">Keluar</th>
+                <th scope="col">Saldo kas</th>
                 <% if (isAdmin) { %><th scope="col">Aksi</th><% } %>
               </tr>
             </thead>
             <tbody>
-              <% rows.forEach((row, index) => { %>
+              <% bukuKas.forEach((row, index) => { %>
                 <tr>
                   <td><%= index + 1 %></td>
                   <td style="white-space:normal;min-width:12rem;overflow-wrap:anywhere">
-                    <% if (row.sisaTagihan != null) { %>
-                      <strong>Sisa utang <%= row.labelTagihan %> <%= formatRupiah(row.sisaTagihan) %></strong>
-                    <% } else { %><%= row.labelTagihan || row.keterangan %><% } %>
+                    <%= row.keterangan %>
                   </td>
                   <td><%= formatTanggal(row.tanggal) %></td>
-                  <td>
-                    <% if (row.sisaTagihan != null) { %><small>Tagihan awal</small><br> <% } %>
-                    <%= row.tipe === 'kredit' ? formatRupiah(row.nominal) : '—' %>
-                  </td>
-                  <td>
-                    <% if (row.tipe === 'kredit') { %>
-                      <span class="badge <%= row.status === 'lunas' || row.statusTagihan === 'Lunas' ? 'green' : 'orange' %>"><%= row.statusTagihan || (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') %></span>
-                    <% } else { %>—<% } %>
-                  </td>
-                  <td><%= row.tipe === 'debet' ? formatRupiah(row.nominal) : '—' %></td>
+                  <td><%= row.masuk ? formatRupiah(row.masuk) : '—' %></td>
+                  <td><%= row.keluar ? formatRupiah(row.keluar) : '—' %></td>
                   <td class="<%= row.saldo < 0 ? 'danger-text' : '' %>"><%= formatRupiah(row.saldo) %></td>
                   <% if (isAdmin) { %>
                     <td>
@@ -238,10 +162,9 @@
             <tfoot>
               <tr>
                 <th colspan="3" scope="row">Total</th>
-                <td><strong><%= formatRupiah(totals.kredit) %></strong></td>
-                <td><strong><%= formatRupiah(totals.lunas) %></strong> lunas</td>
                 <td><strong><%= formatRupiah(totals.debet) %></strong></td>
-                <td><strong><%= formatRupiah(totals.debet - totals.kredit) %></strong></td>
+                <td><strong><%= formatRupiah(totals.lunas) %></strong></td>
+                <td><strong><%= formatRupiah(totals.saldoKas) %></strong></td>
                 <% if (isAdmin) { %><td></td><% } %>
               </tr>
             </tfoot>
@@ -253,6 +176,6 @@
     </section>
     <%- include("partials_donatur_bgr") %>
   </main>
-<% if (!isAdmin) { %><script defer src="/js/bgr-download.js?v=<%= assetVersion %>-utang"></script><% } %>
+<script defer src="/js/bgr-download.js?v=<%= assetVersion %>-rab"></script>
 </body>
 </html>
