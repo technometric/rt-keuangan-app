@@ -49,6 +49,7 @@
               <label for="bgr-nominal">Nominal (Rp)</label>
               <input class="input" type="text" name="nominal" id="bgr-nominal" inputmode="<%= form?.tipe === 'kredit' ? 'text' : 'numeric' %>" pattern="<%= form?.tipe === 'kredit' ? '-?' : '' %>[1-9][0-9]{0,11}" maxlength="13" required value="<%= form?.nominal %>">
               <% if (form?.linkedDonations) { %><small>Nominal dasar sebelum tambahan donasi Periode 2.</small><% } %>
+              <small id="bgr-hint">Untuk cicilan, biarkan biaya awal tetap utuh. Catat pembayaran sebagai kredit minus berstatus Lunas.</small>
               <button class="mini-btn" type="button" id="bgr-toggle-minus" <%= form?.tipe === 'kredit' ? '' : 'hidden' %>>Ubah tanda (+/−)</button>
             </div>
           </div>
@@ -60,8 +61,23 @@
               </select>
             </label>
           </div>
+          <% if (form?.biayaAwal) { %>
+            <p>Jika transaksi lama diganti, total pengeluaran turun <%= formatRupiah(form.biayaAwal) %>.</p>
+            <% if (form.bisaCicil) { %>
+              <p>Untuk membayar bon, periksa nama, tanggal, dan nominal cicilan. Cicilan disimpan sebagai transaksi baru berstatus Lunas. Biaya awal tetap utuh.</p>
+            <% } else { %>
+              <p>Biaya awal sudah lunas. Ganti transaksi hanya jika tanda nominal sebelumnya salah.</p>
+            <% } %>
+          <% } %>
           <div class="actions">
-            <button class="btn" type="submit">Simpan transaksi</button>
+            <% if (form?.biayaAwal) { %>
+              <% if (form.bisaCicil) { %>
+                <button class="btn" type="submit" name="aksi" value="cicilan">Simpan cicilan terpisah</button>
+              <% } %>
+              <button class="btn muted" type="submit" name="aksi" value="koreksi">Ganti transaksi lama</button>
+            <% } else { %>
+              <button class="btn" type="submit">Simpan transaksi</button>
+            <% } %>
             <% if (editId) { %><a class="btn muted" href="/admin/kas-bgr">Batal edit</a><% } %>
           </div>
         </form>
@@ -93,6 +109,7 @@
           statusField.hidden = !isKredit;
           statusField.querySelector('select').disabled = !isKredit;
           toggleMinus.hidden = !isKredit;
+          document.getElementById('bgr-hint').hidden = !isKredit;
           nominal.inputMode = isKredit ? 'text' : 'numeric';
           nominal.pattern = (isKredit ? '-?' : '') + '[1-9][0-9]{0,11}';
         }

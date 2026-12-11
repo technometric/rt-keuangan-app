@@ -246,11 +246,32 @@ router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, 
   }
   if (error) return renderBgr(req, res.status(422), { isAdmin: true, form, editId, error });
 
-  const row = editId
+  let updateId = editId;
+  if (editId && data.nominal < 0) {
+    const original = await TransaksiBgr.findById(editId).lean();
+    if (!original) return res.sendStatus(404);
+    if (original.tipe === 'kredit' && original.nominal > 0) {
+      if (req.body.aksi === 'cicilan' && original.status === 'belum_lunas') {
+        updateId = null;
+        data.status = 'lunas';
+      } else if (req.body.aksi !== 'koreksi') {
+        form.biayaAwal = original.nominal;
+        form.bisaCicil = original.status === 'belum_lunas';
+        return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
+          error: 'Kredit berubah dari positif ke negatif. Pilih cara menyimpan transaksi.' });
+      }
+    }
+  }
+
+  if (updateId && req.body.aksi === "cicilan") {
+    return renderBgr(req, res.status(409), { isAdmin: true, form, editId,
+      error: "Cicilan perlu nominal negatif dan biaya awal yang belum lunas. Periksa kembali transaksi." });
+  }
+  const row = updateId
     ? await TransaksiBgr.findByIdAndUpdate(editId, data, { new: true, runValidators: true })
     : await TransaksiBgr.create({ ...data, dibuat_oleh: req.session.user.id });
   if (!row) return res.sendStatus(404);
-  await tulisAudit(req, editId ? 'UPDATE' : 'CREATE', 'Kas BGR', row.keterangan);
+  await tulisAudit(req, updateId ? 'UPDATE' : 'CREATE', 'Kas BGR', row.keterangan);
   return res.redirect(303, adminPath);
 }));
 
