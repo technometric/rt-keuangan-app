@@ -43,6 +43,13 @@
       const [label, ...values] = cells(table.tFoot.rows[0]);
       rows.push(measure(['', label, '', ...values], 'total'));
     }
+    const utang = document.getElementById("bgr-utang");
+    if (layout === layouts.kas && utang) {
+      for (const row of utang.rows) {
+        const [nama, awal, dibayar, sisa] = cells(row);
+        rows.push(measure(["", nama, "", awal, "", dibayar, sisa], row.parentElement === utang.tBodies[0] ? "" : "total"));
+      }
+    }
     const pages = [{ rows: [header], height: top + header.height + margin }];
     for (const row of rows) {
       let page = pages[pages.length - 1];

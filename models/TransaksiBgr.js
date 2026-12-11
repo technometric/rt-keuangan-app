@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const schema = new mongoose.Schema({
   id_impor: { type: String, maxlength: 80 },
+  tagihan: { type: String, trim: true, maxlength: 80 },
   keterangan: { type: String, required: true, trim: true, maxlength: 255 },
   tanggal: { type: Date, required: true },
   tipe: { type: String, enum: ['debet', 'kredit'], required: true },

@@ -1,6 +1,6 @@
 const PDFDocument = require('pdfkit');
 
-function writeBgrTablePdf(res, { title, filename, columns, rows, total }) {
+function writeBgrTablePdf(res, { title, filename, columns, rows, total, summary = [] }) {
   const wide = columns.length > 4;
   const doc = new PDFDocument({ size: 'A4', layout: wide ? 'landscape' : 'portrait', margin: 32 });
   res.attachment(filename + '.pdf');
@@ -43,6 +43,7 @@ function writeBgrTablePdf(res, { title, filename, columns, rows, total }) {
   if (!rows.length) doc.fillColor('#475569').text('Belum ada data.', margin + 7, y + 10);
   rows.forEach((row, i) => drawRow(row, { striped: i % 2 === 0 }));
   if (total && rows.length) drawRow(total, { bold: true });
+  summary.forEach((cells, i) => drawRow(cells, { bold: i === 0 || i === summary.length - 1 }));
   doc.end();
 }
 

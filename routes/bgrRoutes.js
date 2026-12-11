@@ -10,6 +10,8 @@ const { pageRole, requireRole } = require('../middleware/auth');
 const { writeBgrTablePdf } = require('../utils/bgrTablePdf');
 const { tulisAudit } = require('../utils/audit');
 
+const { namaTagihan, rekapTagihan } = require('../utils/bgrTagihan');
+
 const router = express.Router();
 const admin = pageRole('admin');
 const mobilePath = '/api/bgr-mobile';
@@ -77,19 +79,29 @@ async function buildKasBgr() {
     if (!updatedAt || row.updatedAt > updatedAt) updatedAt = row.updatedAt;
   }
   totals.saldoKas = totals.debet - totals.lunas;
-  totals.belumLunas = totals.kredit - totals.lunas;
+  const tagihan = rekapTagihan(rows);
+  const byName = new Map(tagihan.map(group => [group.nama.toLowerCase(), group]));
+  for (const row of rows) {
+    if (row.tipe !== 'kredit' || row.nominal <= 0 || row.status !== 'belum_lunas') continue;
+    const group = byName.get(namaTagihan(row).toLowerCase());
+    if (group?.nama && group.dibayar > 0) {
+      row.labelTagihan = row.keterangan.replace(/^Sisa Uang /i, '') + ' (tagihan awal)';
+      row.statusTagihan = group.sisa === 0 ? 'Lunas' : 'Dicicil';
+    }
+  }
+  totals.belumLunas = tagihan.reduce((sum, group) => sum + group.sisa, 0);
   totals.kekurangan = Math.max(0, totals.kredit - totals.debet);
 
-  return { rows, totals, updatedAt };
+  return { rows, totals, updatedAt, tagihan };
 }
 
 async function renderBgr(req, res, { isAdmin = false, form, editId, error, importError, importResult, donaturNotice } = {}) {
-  const [{ rows, totals, updatedAt }, donors] = await Promise.all([buildKasBgr(), listDonatur()]);
+  const [{ rows, totals, updatedAt, tagihan }, donors] = await Promise.all([buildKasBgr(), listDonatur()]);
   if (isAdmin && !req.session.bgrToken) {
     req.session.bgrToken = randomBytes(32).toString('hex');
   }
   res.render('kas-bgr', {
-    isAdmin, user: isAdmin ? req.session.user : null, rows, totals, updatedAt, form,
+    isAdmin, user: isAdmin ? req.session.user : null, rows, totals, updatedAt, tagihan, form,
     editId, error, importError, importResult, donors, donaturNotice, csrfToken: req.session.bgrToken,
     formatRupiah: amount => rupiah.format(amount),
     formatTanggal: date => tanggalWib.format(date)
@@ -116,6 +128,9 @@ function validateTransaction(form) {
     error = 'Pilih jenis transaksi dan status kredit yang valid.';
   }
 
+  if (form.tagihan != null && (typeof form.tagihan !== 'string' || form.tagihan.length > 80)) {
+    error = 'Nama kelompok tagihan maksimal 80 karakter.';
+  }
   if (error) return { error };
 
   const data = {
@@ -125,6 +140,7 @@ function validateTransaction(form) {
     nominal: Number(form.nominal),
     status: form.tipe === 'kredit' ? form.status : null
   };
+  if (form.tagihan != null) data.tagihan = form.tipe === 'kredit' ? form.tagihan.trim() : '';
   return { data };
 }
 
@@ -145,21 +161,26 @@ router.get('/umum/kas-bgr/unduh/:tabel.pdf', asyncRoute(async (req, res) => {
   }
   if (req.params.tabel !== 'kas') return res.sendStatus(404);
 
-  const { rows, totals } = await buildKasBgr();
+  const { rows, totals, tagihan } = await buildKasBgr();
   return writeBgrTablePdf(res, {
     title: 'Transaksi Kas Pembangunan BGR',
     filename: 'transaksi-kas-bgr',
     columns: [
       { label: 'No', width: 37 }, { label: 'Nama', width: 236 }, { label: 'Tanggal', width: 91 },
       { label: 'Kredit', width: 100, align: 'right' }, { label: 'Status Kredit', width: 94 },
-      { label: 'Debet', width: 109, align: 'right' }, { label: 'Saldo', width: 111, align: 'right' }
+      { label: 'Debet', width: 109, align: 'right' }, { label: 'Saldo RAB', width: 111, align: 'right' }
     ],
     rows: rows.map((row, i) => [
-      String(i + 1), row.keterangan, tanggalPdf.format(row.tanggal),
+      String(i + 1), row.labelTagihan || row.keterangan, tanggalPdf.format(row.tanggal),
       row.tipe === 'kredit' ? money(row.nominal) : '-',
-      row.tipe === 'kredit' ? (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') : '-',
+      row.tipe === 'kredit' ? row.statusTagihan || (row.status === 'lunas' ? 'Lunas' : 'Belum lunas') : '-',
       row.tipe === 'debet' ? money(row.nominal) : '-', money(row.saldo)
     ]),
+    summary: tagihan.length ? [
+      ['', 'Tagihan', '', 'Biaya awal', '', 'Dibayar', 'Sisa utang'],
+      ...tagihan.map(g => ['', g.nama || 'Tanpa kelompok', '', money(g.awal), '', money(g.dibayar), money(g.sisa)]),
+      ['', 'Total sisa utang', '', '', '', '', money(totals.belumLunas)]
+    ] : [],
     total: ['', 'Total', '', money(totals.kredit), money(totals.lunas) + ' lunas', money(totals.debet), money(totals.debet - totals.kredit)]
   });
 }));
@@ -172,7 +193,15 @@ function renderBgrLogin(req, res, message) {
 }
 
 router.get(adminPath, asyncRoute((req, res) => {
-  if (req.session.user?.role === 'admin') return renderBgr(req, res, { isAdmin: true });
+  if (req.session.user?.role === 'admin') {
+    const bayar = req.query.bayar;
+    const form = typeof bayar === 'string' && bayar.length <= 80 ? {
+      tipe: 'kredit', status: 'lunas', tagihan: bayar, pembayaran: true,
+      keterangan: 'Cicilan ' + bayar,
+      tanggal: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date())
+    } : undefined;
+    return renderBgr(req, res, { isAdmin: true, form });
+  }
   req.session.bgrLoginToken ||= randomBytes(32).toString('hex');
   return renderBgrLogin(req, res);
 }));
@@ -224,6 +253,7 @@ router.get(adminPath + '/:id/edit', admin, asyncRoute(async (req, res) => {
   const { id } = req.params;
   const form = /^[a-f0-9]{24}$/i.test(id) && await TransaksiBgr.findById(id).lean();
   if (!form) return res.sendStatus(404);
+  form.tagihan = namaTagihan(form);
   form.tanggal = form.tanggal.toISOString().slice(0, 10);
   const linkedDonations = Boolean(await DonaturBgr.exists({ kas_gelombang: id }));
   return renderBgr(req, res, { isAdmin: true, form: { ...form, linkedDonations }, editId: id });
@@ -238,6 +268,13 @@ router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, 
     form[name] = typeof req.body[name] === 'string' ? req.body[name].trim() : '';
   }
 
+  form.tagihan = req.body.tagihan;
+  if (!editId && req.body.pembayaran === 'ya') {
+    form.pembayaran = true;
+    form.tipe = 'kredit';
+    form.status = 'lunas';
+    if (/^[0-9]+$/.test(form.nominal)) form.nominal = '-' + form.nominal;
+  }
   const { data, error } = validateTransaction(form);
   if (editId) form.linkedDonations = Boolean(await DonaturBgr.exists({ kas_gelombang: editId }));
   if (data && form.linkedDonations && (data.tipe !== 'debet' || !/^Donasi Gelombang 2$/i.test(data.keterangan))) {
@@ -246,14 +283,33 @@ router.post([adminPath, adminPath + '/:id/edit'], admin, asyncRoute(async (req, 
   }
   if (error) return renderBgr(req, res.status(422), { isAdmin: true, form, editId, error });
 
+  if (form.pembayaran) {
+    const group = (await buildKasBgr()).tagihan.find(g => g.nama === data.tagihan);
+    if (!group || -data.nominal > group.sisa) {
+      return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
+        error: 'Periksa kelompok tagihan dan pastikan pembayaran tidak melebihi sisa utang.' });
+    }
+  }
   let updateId = editId;
-  if (editId && data.nominal < 0) {
+  if (editId) {
     const original = await TransaksiBgr.findById(editId).lean();
     if (!original) return res.sendStatus(404);
-    if (original.tipe === 'kredit' && original.nominal > 0) {
+    if (original.tipe === 'kredit' && original.nominal > 0 && original.status === 'belum_lunas' &&
+        data.nominal > 0 && req.body.koreksiAwal !== 'ya' &&
+        (original.nominal !== data.nominal || data.status !== original.status || namaTagihan(original) !== data.tagihan)) {
+      const group = (await buildKasBgr()).tagihan.find(g => g.nama.toLowerCase() === namaTagihan(original).toLowerCase());
+      if (group?.dibayar) {
+        form.konfirmasiAwal = true;
+        return renderBgr(req, res.status(422), { isAdmin: true, form, editId,
+          error: 'Cicilan sudah dihitung. Tagihan awal baris ini ' + rupiah.format(original.nominal) +
+            '. Sisa kelompok ' + rupiah.format(group.sisa) + '. Jangan mengganti biaya awal dengan sisa utang.' });
+      }
+    }
+    if (original.tipe === 'kredit' && original.nominal > 0 && data.nominal < 0) {
       if (req.body.aksi === 'cicilan' && original.status === 'belum_lunas') {
         updateId = null;
         data.status = 'lunas';
+        data.tagihan = namaTagihan(original);
       } else if (req.body.aksi !== 'koreksi') {
         form.biayaAwal = original.nominal;
         form.bisaCicil = original.status === 'belum_lunas';
@@ -382,7 +438,7 @@ router.post(adminPath + '/impor-json', admin, ...importJson(TransaksiBgr, 'Kas B
   tanggal: typeof row.tanggal === 'string' ? row.tanggal : '',
   tipe: row.tipe,
   nominal: Number.isSafeInteger(row.nominal) ? String(row.nominal) : '',
-  status: row.status
+  status: row.status, tagihan: row.tagihan
 }), (req, res, { error, added, skipped }) => renderBgr(req, res, {
   isAdmin: true,
   importError: error,
@@ -484,7 +540,7 @@ router.post(mobilePath + '/kas', mobileAdmin, mobileCreate(TransaksiBgr, 'Kas BG
   tanggal: typeof row.tanggal === 'string' ? row.tanggal : '',
   tipe: row.tipe,
   nominal: Number.isSafeInteger(row.nominal) ? String(row.nominal) : '',
-  status: row.status
+  status: row.status, tagihan: row.tagihan
 }), 'keterangan'));
 router.post(mobilePath + '/donatur', mobileAdmin,
   mobileCreate(DonaturBgr, 'Donatur BGR', row => validateDonatur(row, true), 'donatur'));
