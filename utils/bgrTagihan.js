@@ -14,7 +14,8 @@ function rekapTagihan(rows) {
     if (row.tipe !== 'kredit' || (row.nominal < 0 && row.status !== 'lunas')) continue;
     const nama = namaTagihan(row);
     const key = nama.toLowerCase();
-    const group = groups.get(key) || { nama, awal: 0, dibayar: 0, sisa: 0 };
+    const group = groups.get(key) || { nama, awal: 0, dibayar: 0, sisa: 0, rincian: [] };
+    group.rincian.push(row);
     // Biaya langsung masuk RAB dan kas sekaligus. Cicilan hanya masuk kas.
     if (row.nominal > 0) group.awal += row.nominal;
     if (row.status === 'lunas') group.dibayar += Math.abs(row.nominal);

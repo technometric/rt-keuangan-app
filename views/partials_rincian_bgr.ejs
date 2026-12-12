@@ -1,0 +1,56 @@
+<style>
+  [data-rab-row] { cursor:pointer }
+  [data-rab-row]:hover { background:#eff6ff }
+  .rab-open { background:none; border:0; color:#174891; font:inherit; font-weight:700; padding:8px 0; cursor:pointer }
+  .rab-open::after { content:'›'; margin-left:.6em }
+  .rab-detail { margin:auto; width:min(94vw,620px); max-height:86vh; padding:0; border:0; border-radius:18px; color:#13213a; overflow:auto }
+  .rab-detail::backdrop { background:rgba(15,23,42,.55) }
+  .rab-detail header,.rab-entry,.rab-balance { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px }
+  .rab-detail header { position:sticky; top:0; background:white; border-bottom:1px solid #dae3ef }
+  .rab-detail h3 { margin:0; font-size:18px; overflow-wrap:anywhere }
+  .rab-detail h4 { margin:0; padding:10px 18px; color:#173f75; background:#edf4ff }
+  .rab-entry { border-bottom:1px solid #edf2f7; font-size:14px; overflow-wrap:anywhere }
+  .rab-entry small { display:block; color:#52637c; margin-bottom:4px }
+  .rab-entry strong,.rab-balance strong { white-space:nowrap; font-variant-numeric:tabular-nums }
+  .rab-balance { background:#173f75; color:white; font-weight:700 }
+</style>
+<% for (const [index, g] of tagihan.entries()) { %>
+  <dialog class="rab-detail" id="rab-detail-<%= index %>" aria-labelledby="rab-title-<%= index %>">
+    <header>
+      <h3 id="rab-title-<%= index %>">Rincian <%= g.nama %></h3>
+      <form method="dialog"><button class="mini-btn" type="submit" autofocus>Tutup</button></form>
+    </header>
+    <div class="rab-balance">Sisa utang <strong><%= formatRupiah(g.sisa) %></strong></div>
+    <% for (const [label, total, items] of [
+      ['Biaya dan bon', g.awal, g.rincian.filter(row => row.nominal > 0)],
+      ['Riwayat pembayaran', g.dibayar, g.rincian.filter(row => row.status === 'lunas')]
+    ]) { %>
+      <h4><%= label %> (<%= items.length %>)</h4>
+      <% for (const row of items) { %>
+        <div class="rab-entry">
+          <div>
+            <small><%= formatTanggal(row.tanggal) %></small>
+            <%= row.keterangan %>
+            <% if (row.status === 'belum_lunas') { %><small>Tagihan awal sebelum cicilan</small><% } %>
+          </div>
+          <strong><%= formatRupiah(Math.abs(row.nominal)) %></strong>
+        </div>
+      <% } %>
+      <div class="rab-entry"><b>Total <%= label.toLowerCase() %></b><strong><%= formatRupiah(total) %></strong></div>
+    <% } %>
+  </dialog>
+<% } %>
+<script>
+  document.querySelectorAll('[data-rab-row]').forEach(row => {
+    const button = row.querySelector('.rab-open');
+    const dialog = document.getElementById(button.getAttribute('aria-controls'));
+    row.addEventListener('click', event => {
+      if (event.target.closest('a')) return;
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    });
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+  });
+</script>

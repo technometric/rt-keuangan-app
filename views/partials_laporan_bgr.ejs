@@ -15,16 +15,16 @@
 
 <section class="public-panel" aria-labelledby="utang-bgr">
   <h2 id="utang-bgr">RAB dan utang</h2>
-  <p class="sub">Total biaya mencakup DP, pembayaran berikutnya dan sisa utang.</p>
+  <p class="sub">Ketuk nama pekerjaan untuk melihat rincian biaya dan pembayaran.</p>
   <% if (tagihan.length) { %>
     <%- include('partials_unduh_bgr', { tableKind: 'rab' }) %>
     <div class="public-table-scroll">
       <table class="public-table">
         <thead><tr><th>Pekerjaan</th><th>Total biaya</th><th>Dibayar</th><th>Sisa utang</th><% if (isAdmin) { %><th>Aksi</th><% } %></tr></thead>
         <tbody>
-          <% for (const g of tagihan) { %>
-            <tr>
-              <td><%= g.nama %></td>
+          <% for (const [index, g] of tagihan.entries()) { %>
+            <tr data-rab-row>
+              <td><button class="rab-open" type="button" aria-haspopup="dialog" aria-controls="rab-detail-<%= index %>"><%= g.nama %></button></td>
               <td><%= formatRupiah(g.awal) %></td>
               <td><%= formatRupiah(g.dibayar) %></td>
               <td><strong><%= g.sisa === 0 ? 'Lunas' : formatRupiah(g.sisa) %></strong></td>
@@ -42,6 +42,7 @@
         </tr></tfoot>
       </table>
     </div>
+    <%- include('partials_rincian_bgr') %>
   <% } else { %><p>Belum ada biaya.</p><% } %>
   <% const bon = rows.filter(row => row.status === 'belum_lunas'); if (bon.length) { %>
     <details style="margin-top:1rem">

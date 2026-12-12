@@ -44,7 +44,7 @@ test('Kas BGR memisahkan RAB, cicilan dan sisa utang', async t => {
     return res;
   }
   const web = await call('/umum/kas-bgr');
-  assert.deepEqual(web.data.tagihan, [
+  assert.deepEqual(web.data.tagihan.map(({ rincian, ...group }) => group), [
     { nama: 'Pa Upit', awal: 10772500, dibayar: 9272500, sisa: 1500000 },
     { nama: 'Material', awal: 6712500, dibayar: 2500000, sisa: 4212500 },
     { nama: 'Biaya lainnya', awal: 3695500, dibayar: 3695500, sisa: 0 }
@@ -52,6 +52,16 @@ test('Kas BGR memisahkan RAB, cicilan dan sisa utang', async t => {
   assert.deepEqual(web.data.totals, { debet: 17030000, kredit: 21180500, lunas: 15468000,
     saldoKas: 1562000, belumLunas: 5712500, kekurangan: 4150500 });
   assert.match(web.html, /RAB dan utang/);
+  const dialogs = Array.from(web.html.matchAll(/<dialog[^>]*>([\s\S]*?)<\/dialog>/g), match => match[1]);
+  assert.equal(dialogs.length, 3);
+  assert.match(dialogs[0], /Dp Awal Rangka/);
+  assert.match(dialogs[0], /Dp ke 2 Rangka/);
+  assert.match(dialogs[0], /Bayar ke pa Upit/);
+  assert.doesNotMatch(dialogs[0], /Bon tgl/);
+  assert.match(dialogs[1], /Bon tgl 6 Nov/);
+  assert.match(dialogs[1], /Dp Bon Material/);
+  assert.match(dialogs[1], /Cicilan Desember/);
+  assert.doesNotMatch(dialogs[1], /Pa Upit/);
   assert.match(web.html, /Buku kas/);
   assert.equal(web.data.bukuKas.length, 7);
   assert.equal(web.data.bukuKas.at(-1).saldo, 1562000);
@@ -68,6 +78,7 @@ test('Kas BGR memisahkan RAB, cicilan dan sisa utang', async t => {
   assert.equal(updated.data.bukuKas.at(-1).keluar, 500000);
   assert.equal(updated.data.bukuKas.length, 8);
   const { totals, tagihan } = updated.data;
+  assert.equal(tagihan[0].rincian.at(-1).keterangan, 'Cicilan rangka');
   assert.equal(tagihan[0].sisa, 1000000);
   assert.equal(tagihan[1].sisa, 4212500);
   assert.equal(totals.saldoKas, 1062000);
