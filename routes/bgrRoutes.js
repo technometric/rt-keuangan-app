@@ -7,6 +7,7 @@ const TransaksiBgr = require('../models/TransaksiBgr');
 const DonaturBgr = require('../models/DonaturBgr');
 const User = require('../models/User');
 const { pageRole, requireRole } = require('../middleware/auth');
+const { writeBgrReport, jakartaDay } = require('../utils/bgrReport');
 const { writeBgrTablePdf } = require('../utils/bgrTablePdf');
 const { tulisAudit } = require('../utils/audit');
 
@@ -52,14 +53,18 @@ function listDonatur() {
   return DonaturBgr.find().select('donatur periode nominal').sort({ periode: 1, _id: 1 }).lean();
 }
 
-async function buildKasBgr() {
-  const [rows, additions] = await Promise.all([
+async function buildKasBgr(cutoff) {
+  const [transactions, additions] = await Promise.all([
     TransaksiBgr.find().sort({ tanggal: 1, _id: 1 }).lean(),
     DonaturBgr.aggregate([
       { $match: { periode: 2, kas_gelombang: { $exists: true } } },
       { $group: { _id: '$kas_gelombang', nominal: { $sum: '$nominal' }, updatedAt: { $max: '$updatedAt' } } }
     ])
   ]);
+  // Keep outstanding obligations in the budget even when their due date is later.
+  const rows = cutoff ? transactions.filter(row =>
+    (row.tipe === 'kredit' && row.status === 'belum_lunas') || jakartaDay(row.tanggal) <= cutoff
+  ) : transactions;
   // The donor record is the source of the increment, so a retry or donor edit cannot double-count it.
   const byKas = new Map(additions.map(entry => [String(entry._id), entry]));
   const totals = { debet: 0, kredit: 0, lunas: 0 };
@@ -135,6 +140,21 @@ function validateTransaction(form) {
   if (form.tagihan != null) data.tagihan = form.tipe === 'kredit' ? form.tagihan.trim() : '';
   return { data };
 }
+
+// Load PDF.js only when an admin requests PNG pages.
+const pdfJsBuild = path.dirname(require.resolve('pdfjs-dist/legacy/build/pdf.min.mjs'));
+for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+  router.get(adminPath + '/pdfjs/' + file, admin, (req, res) => {
+    res.type('application/javascript').sendFile(path.join(pdfJsBuild, file));
+  });
+}
+
+router.get(adminPath + '/laporan-keuangan.pdf', admin, asyncRoute(async (req, res) => {
+  const printedAt = new Date();
+  const [kas, donors] = await Promise.all([buildKasBgr(jakartaDay(printedAt)), listDonatur()]);
+  res.set('Cache-Control', 'private, no-store');
+  writeBgrReport(res, { ...kas, donors, printedAt });
+}));
 
 router.get('/umum/kas-bgr', asyncRoute((req, res) => renderBgr(req, res)));
 router.get('/umum/kas-bgr/unduh/:tabel.pdf', asyncRoute(async (req, res) => {

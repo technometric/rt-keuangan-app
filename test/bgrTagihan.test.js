@@ -66,7 +66,12 @@ test('Kas BGR memisahkan RAB, cicilan dan sisa utang', async t => {
   assert.equal(web.data.bukuKas.length, 7);
   assert.equal(web.data.bukuKas.at(-1).saldo, 1562000);
   assert.ok(web.data.bukuKas.every(row => row.status !== 'belum_lunas'));
-  assert.match((await call('/admin/kas-bgr')).html, /Jumlah pembayaran/);
+  const adminPage = await call('/admin/kas-bgr');
+  assert.match(adminPage.html, /Jumlah pembayaran/);
+  assert.match(adminPage.html, /laporan-keuangan\.pdf/);
+  assert.doesNotMatch(web.html, /laporan-keuangan\.pdf/);
+  assert.match(adminPage.html, /id="bgr-report-png"/);
+  assert.doesNotMatch(web.html, /bgr-report-png/);
   const edit = await call('/admin/kas-bgr/:id/edit', { ...rows[0], tanggal: '2026-12-31',
     nominal: '1500000', tagihan: 'Pa Upit' }, { id });
   assert.equal(edit.code, 422);

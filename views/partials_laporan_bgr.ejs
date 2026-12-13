@@ -1,5 +1,15 @@
 <section class="public-panel" aria-labelledby="ringkasan-bgr">
   <h2 id="ringkasan-bgr">Ringkasan kas BGR</h2>
+  <% if (isAdmin) { %>
+    <div class="actions" style="margin:12px 0">
+      <a class="btn" id="bgr-report-pdf" href="/admin/kas-bgr/laporan-keuangan.pdf">Unduh laporan keuangan lengkap (PDF)</a>
+      <button class="btn" type="button" id="bgr-report-png" aria-controls="bgr-report-pages" hidden>Unduh laporan lengkap (PNG)</button>
+      <small>RAB, rincian biaya dan cicilan, buku kas serta daftar donatur sampai tanggal cetak (WIB).</small>
+    </div>
+    <p id="bgr-report-status" role="status" hidden></p>
+    <div id="bgr-report-pages" class="actions" hidden></div>
+    <script defer src="/js/bgr-report-png.js?v=<%= assetVersion %>-1"></script>
+  <% } %>
   <div class="public-grid">
     <% for (const [label, value, danger] of [
       ['Total RAB', totals.kredit], ['Total donasi', totals.debet], ['Pengeluaran aktual', totals.lunas],
