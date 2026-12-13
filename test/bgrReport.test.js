@@ -42,3 +42,20 @@ test('Laporan lengkap hanya tersedia untuk admin dan diunduh sebagai PDF', async
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdf.toString('latin1').match(/\/Type \/Page\b/g).length >= 5);
 });
+
+test('Modul PNG untuk browser tersedia dari vendor tanpa instalasi pdfjs-dist', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+    const route = router.stack.find(r => r.route?.path === '/admin/kas-bgr/pdfjs/' + file).route;
+    const [guard, serve] = route.stack.map(layer => layer.handle);
+    const req = { session: { user: { role: 'admin' } } };
+    let sent;
+    guard(req, {}, () => serve(req, {
+      type(mime) { assert.equal(mime, 'application/javascript'); return this; },
+      sendFile(filename) { sent = filename; }
+    }));
+    assert.equal(sent, path.resolve(__dirname, '../vendor/pdfjs', file));
+    assert.ok((await fs.stat(sent)).size > 0);
+  }
+});

@@ -142,7 +142,7 @@ function validateTransaction(form) {
 }
 
 // Load PDF.js only when an admin requests PNG pages.
-const pdfJsBuild = path.dirname(require.resolve('pdfjs-dist/legacy/build/pdf.min.mjs'));
+const pdfJsBuild = path.join(__dirname, '..', 'vendor', 'pdfjs');
 for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
   router.get(adminPath + '/pdfjs/' + file, admin, (req, res) => {
     res.type('application/javascript').sendFile(path.join(pdfJsBuild, file));
